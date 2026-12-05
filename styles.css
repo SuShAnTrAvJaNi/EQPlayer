@@ -572,15 +572,8 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{transition-dur
 .pl-new-row{display:flex;align-items:center;gap:8px;padding:8px 4px;border-bottom:.5px solid rgba(255,255,255,.1)}
 .pl-new-row button{min-height:38px;border-radius:999px;padding:0 14px;font-size:13px}
 
-/* ---- Now Playing: A-B loop & Speed chips ---- */
+/* ---- Now Playing ---- */
 .tmid{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;flex:1}
-.tchip{min-height:26px;padding:2px 9px;border-radius:999px;border:.5px solid rgba(255,255,255,.24);background:rgba(255,255,255,.08);color:rgba(255,255,255,.78);font-size:11px;font-weight:700;box-shadow:none;line-height:1.2;white-space:nowrap}
-.tchip.on{background:var(--acc);color:#fff;border-color:transparent}
-#abBar{display:flex;align-items:center;gap:6px;padding:4px 8px;border-radius:12px;background:rgba(255,255,255,.08);border:.5px solid rgba(255,255,255,.16);flex:none}
-#abBar .ab-lbl{flex:1;font-size:12px;font-weight:600;color:rgba(255,255,255,.8);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-#abBar .ab-btn{min-height:28px;padding:0 10px;border-radius:999px;font-size:12px}
-#scrubLoop{position:absolute;top:50%;height:6px;margin-top:-3px;border-radius:99px;background:rgba(var(--rgb),.55);pointer-events:none;display:none}
-#scrubLoop.on{display:block}
 #morePop{width:250px}
 
 /* ---- Parametric Band Inspector ---- */
@@ -607,7 +600,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{transition-dur
 .pick-list button{width:100%;justify-content:space-between;min-height:42px;border-radius:12px;padding:0 12px;text-align:left}
 .pick-list button.on{background:var(--acc);color:#fff}
 #pickModal .btns{display:flex;justify-content:flex-end}
-#devEqSel,#rgMode,#xfadeSel,#spdSel{max-width:54%;min-height:36px;padding:0 26px 0 10px;font-size:13px}
+#devEqSel,#rgMode,#xfadeSel{max-width:54%;min-height:36px;padding:0 26px 0 10px;font-size:13px}
 
 /* ---- Screen Dimension & Orientation Calibrations ---- */
 #menuBox{gap:16px}

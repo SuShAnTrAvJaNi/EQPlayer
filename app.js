@@ -67,8 +67,7 @@ state.revType=REV_TYPES.includes(state.revType)?state.revType:'Off';
 state.revMix=isFinite(+state.revMix)&&state.revMix!=null?clamp(+state.revMix,0,100):35;
 let customPresets=ls.get('eqp-presets10',{});
 if(!customPresets||typeof customPresets!=='object'||Array.isArray(customPresets)) customPresets={};
-const prefs=Object.assign({vol:1,shuffle:false,repeat:0,viz:'bars',eqm:'sl',speed:1,rgMode:'off',xfade:0,devEqAuto:false},ls.get('eqp-prefs',{}));
-prefs.speed=clamp(+prefs.speed||1,0.5,2);
+const prefs=Object.assign({vol:1,shuffle:false,repeat:0,viz:'bars',eqm:'sl',rgMode:'off',xfade:0,devEqAuto:false},ls.get('eqp-prefs',{}));
 if(!['off','auto','scan'].includes(prefs.rgMode)) prefs.rgMode='off';
 prefs.xfade=clamp(+prefs.xfade||0,0,12);
 let _spT=0, _ssT=0;
@@ -845,7 +844,6 @@ function frame(now){
   }
   if(!isPausedNow()){
     drawWave(now);
-    if(typeof checkAbLoop==='function') checkAbLoop();
   }
   if(lyr.open) lyrTick();
 }
@@ -1054,21 +1052,12 @@ const fillR=el=>{ const mn=+el.min||0, mx=+el.max||100; el.style.setProperty('--
 const setSeek=v=>{ seek.value=v; drawWave(); };
 
 /* ---- timeline scrubber (thumb-less; 4px at rest, 9px while touched) ---- */
-const scrub=$('#scrub'), scrubFill=$('#scrubFill'), scrubLoop=$('#scrubLoop'), curEl=$('#cur'), durEl=$('#dur');
-const abLoop={a:null,b:null,active:false,open:false};
+const scrub=$('#scrub'), scrubFill=$('#scrubFill'), curEl=$('#cur'), durEl=$('#dur');
 let wdrag=false, lastDurTxt='', lastNowAttr=-1;
 function drawWave(){
   const dur=nowDur(), t=nowTime();
   const frac=wdrag?seek.value/1000:(dur>0?clamp(t/dur,0,1):0);
   scrubFill.style.width=(frac*100).toFixed(2)+'%';
-  if(scrubLoop){
-    if(abLoop.a!=null&&dur>0){
-      const aF=clamp(abLoop.a/dur,0,1), bF=abLoop.b!=null?clamp(abLoop.b/dur,0,1):aF;
-      scrubLoop.classList.add('on');
-      scrubLoop.style.left=(Math.min(aF,bF)*100).toFixed(2)+'%';
-      scrubLoop.style.width=Math.max(1,(Math.abs(bF-aF)*100)).toFixed(2)+'%';
-    } else scrubLoop.classList.remove('on');
-  }
   const cur=wdrag?frac*dur:t;
   const txt=dur>0?'-'+fmtTime(Math.max(0,dur-cur)):'0:00';
   if(txt!==lastDurTxt){ lastDurTxt=txt; durEl.textContent=txt; }
@@ -1141,7 +1130,7 @@ function updateLibHead(){
   const showCrumb=(libTab==='folders'&&folderPath.length>0)||(libTab!=='folders'&&libGroup!==null);
   $('#libCrumb').style.display=showCrumb?'flex':'none';
   if(libTab==='folders'){
-    $('#libTitle').textContent=folderPath.length?('USB / '+folderPath.join(' / ')):'';
+    $('#libTitle').textContent=folderPath.length?('Folders / '+folderPath.join(' / ')):'';
   } else if(libTab==='playlists'&&libGroup){
     const pl=byPlaylist(libGroup);
     $('#libTitle').textContent=pl?pl.name:'';
@@ -1186,7 +1175,7 @@ function renderLibList(){
     listEl.appendChild(frag); markCurrent(); return;
   }
 
-  if(!lib.length){ listEl.innerHTML='<div class="empty">No songs yet.<br>Tap “Add MP3s” or “Folder” — folders keep their USB hierarchy.</div>'; return; }
+  if(!lib.length){ listEl.innerHTML='<div class="empty">No songs yet.<br>Tap “Add MP3s” or “Folder” — folders keep their structure.</div>'; return; }
 
   if(libTab==='favs'){
     const v=lib.filter(t=>favs.has(t.id));
@@ -1407,12 +1396,10 @@ function renderNow(t){
 let pauseAt=0;                      // time of the last ⏸ tap: a play request made before it must not start playback
 let xfading=false, xfadeTimer=0, autoEqApplied=false;
 const devEqMap=ls.get('eqp-dev-eq',{});
-const trkEqMap=ls.get('eqp-trk-eq',{});
 function curSinkKey(){ return ls.get('eqp-sink','')||'default'; }
 function maybeAutoSwitchEq(trackId){
-  const tk=trackId!=null?trkEqMap[String(trackId)]:'';
   const dk=prefs.devEqAuto?(devEqMap[curSinkKey()]||''):'';
-  const target=tk||dk||'';
+  const target=dk;
   if(target){
     autoEqApplied=true;
     if(presetSel.value!==target) applyPreset(target,true);
@@ -1421,7 +1408,6 @@ function maybeAutoSwitchEq(trackId){
     const g=ls.get('eqp-global-preset','');
     if(g&&presetSel.value!==g) applyPreset(g,true);
   }
-  syncTrkEqLabel();
 }
 function cancelCrossfade(){
   clearTimeout(xfadeTimer); xfadeTimer=0; xfading=false;
@@ -1461,7 +1447,6 @@ async function loadTrack(id,opts){
   opts=opts||{}; const t=byId(id); if(!t) return;
   const askedAt=opts.at||performance.now();
   if(opts.play&&pauseAt<=askedAt) wantPlay=true;
-  if(curId!==id&&typeof clearAbLoop==='function') clearAbLoop(true);
   cancelCrossfade();
   if(isStreamTrack(t)){ maybeAutoSwitchEq(id); return loadStreamTrack(t,opts); }
   document.body.classList.remove('stream-dsp');
@@ -1483,7 +1468,7 @@ async function loadTrack(id,opts){
   $('#tBadge').textContent=t.fmt||'';
   const url=srcData.file?URL.createObjectURL(srcData.file):URL.createObjectURL(new Blob([buf],{type:t.mime||'audio/mpeg'}));
   const old=curUrl; curUrl=url; pendingPos=opts.pos||0;
-  audio.src=url; srcId=id; syncDeckSpeed(audio); lyrRequest(t,buf);
+  audio.src=url; srcId=id;  lyrRequest(t,buf);
   if(old) URL.revokeObjectURL(old);
   setSeek(0); $('#cur').textContent=fmtTime(pendingPos); $('#dur').textContent='0:00';
   recompute(); syncUI();
@@ -1491,7 +1476,6 @@ async function loadTrack(id,opts){
   if(opts.play&&pauseAt>askedAt){ wantPlay=false; }
   else if(opts.play){
     try{ac.resume();}catch(e){}
-    syncDeckSpeed(audio);
     const p=audio.play();
     if(p&&p.catch) p.catch(()=>toast('Tap ▶ to start playback'));
   }
@@ -1511,7 +1495,7 @@ async function startCrossfade(nextTrackId,fadeSec){
   if(!buf&&srcData.file){ try{ buf=await srcData.file.arrayBuffer(); }catch(e){} }
   const url=srcData.file?URL.createObjectURL(srcData.file):URL.createObjectURL(new Blob([buf],{type:t.mime||'audio/mpeg'}));
   const oldUrl=curUrl; curUrl=url;
-  inEl.src=url; syncDeckSpeed(inEl);
+  inEl.src=url; 
   try{
     const now=ac.currentTime, dur=Math.max(0.4,fadeSec);
     deckGains[outIdx].gain.cancelScheduledValues(now);
@@ -1520,9 +1504,7 @@ async function startCrossfade(nextTrackId,fadeSec){
     deckGains[inIdx].gain.cancelScheduledValues(now);
     deckGains[inIdx].gain.setValueAtTime(0,now);
     deckGains[inIdx].gain.linearRampToValueAtTime(1,now+dur);
-    syncDeckSpeed(inEl);
     await inEl.play();
-    syncDeckSpeed(inEl);
     activeDeck=inIdx; audio=inEl;
     curId=nextTrackId; srcId=nextTrackId; curSlot=null; pendingPos=0;
     if(!t.fmt&&buf) t.fmt=audioFmt(buf,t.name);
@@ -1547,7 +1529,7 @@ function msPos(){
   try{
     if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState) return;
     if(curId==null||curIsStream()||srcId!==curId||!isFinite(audio.duration)||audio.duration<=0) return;
-    navigator.mediaSession.setPositionState({duration:audio.duration,playbackRate:prefs.speed||1,position:Math.min(audio.currentTime,audio.duration)});
+    navigator.mediaSession.setPositionState({duration:audio.duration,playbackRate:1,position:Math.min(audio.currentTime,audio.duration)});
   }catch(e){}
 }
 function setMediaSession(t){
@@ -1578,7 +1560,7 @@ function nextId(dir){
   return queue[n];
 }
 
-/* ---------- adding / removing songs + USB folder tree + zero-copy mount ---------- */
+/* ---------- adding / removing songs + folder tree + zero-copy link ---------- */
 const folderOfRel=rel=>{ const p=String(rel||'').replace(/\\/g,'/').split('/').filter(Boolean); return p.length>1?p.slice(0,-1).join('/'):''; };
 ['files','folderIn'].forEach(id=>{
   const inp=$('#'+id);
@@ -1704,7 +1686,6 @@ function askRemove(id){
     if(favs.delete(id)) ls.set('eqp-favs',[...favs]);
     let plChanged=false; playlists.forEach(p=>{ const l=p.trackIds.length; p.trackIds=p.trackIds.filter(x=>x!==id); if(p.trackIds.length!==l) plChanged=true; });
     if(plChanged) savePlaylists();
-    if(trkEqMap[String(id)]){ delete trkEqMap[String(id)]; ls.set('eqp-trk-eq',trkEqMap); }
     if(curId===id) stopCurrent();
     syncQueue(); renderList(); updateStorage();
   }});
@@ -1717,7 +1698,6 @@ $('#clear').onclick=()=>{
     stopCurrent(); lib=[]; queue=[]; qsrc='all'; folderPath=[]; libGroup=null;
     favs.clear(); ls.set('eqp-favs',[]);
     playlists.forEach(p=>{ p.trackIds=[]; }); savePlaylists();
-    Object.keys(trkEqMap).forEach(k=>delete trkEqMap[k]); ls.set('eqp-trk-eq',trkEqMap);
     renderList(); updateStorage(); toast('Library cleared');
   }});
 };
@@ -1784,7 +1764,6 @@ function startPlayback(){
   if(curId!=null&&srcId!==curId&&!curIsStream()){ loadTrack(curId,{play:true,pos:pendingPos}); return; }
   if(elBroken()){ reloadCurrent(true,'Reconnecting the song…'); return; }
   const t0=audio.currentTime;
-  syncDeckSpeed(audio);
   const p=audio.play();
   // Tapping ⏸ while play() is pending rejects it with AbortError; that must not restart playback.
   if(p&&p.catch) p.catch(e=>{ if(!wantPlay||(e&&e.name==='AbortError')) return; reloadCurrent(true,'Reconnecting the song…'); });
@@ -1822,7 +1801,7 @@ shufBtn.onclick=()=>{prefs.shuffle=!prefs.shuffle;savePrefs();syncModes();};
 repBtn.onclick=()=>{prefs.repeat=(prefs.repeat+1)%3;savePrefs();syncModes();};
 let internalPauses=0;
 decks.forEach(el=>{
-  el.addEventListener('play',()=>{ if(el!==audio) return; syncDeckSpeed(el); cancelSleepFade();playBtn.innerHTML=ICON.pause;markCurrent();liveUntil=0;vizDirty=true; });
+  el.addEventListener('play',()=>{ if(el!==audio) return;  cancelSleepFade();playBtn.innerHTML=ICON.pause;markCurrent();liveUntil=0;vizDirty=true; });
   el.addEventListener('pause',()=>{ if(el!==audio) return; if(internalPauses>0) internalPauses--; else wantPlay=false; playBtn.innerHTML=ICON.play;markCurrent();savePos();liveUntil=performance.now()+4200; });
   el.addEventListener('ended',()=>{
     if(el!==audio||unlocking) return;
@@ -1834,7 +1813,6 @@ decks.forEach(el=>{
   });
   el.addEventListener('loadedmetadata',()=>{
     if(el!==audio) return;
-    syncDeckSpeed(el);
     drawWave(); lyrTryStart();
     if(pendingPos>0&&isFinite(audio.duration)){ try{audio.currentTime=Math.min(pendingPos,Math.max(0,audio.duration-1));}catch(e){} }
     if(isFinite(audio.duration)) pendingPos=0;
@@ -1843,17 +1821,15 @@ decks.forEach(el=>{
     if(el!==audio) return;
     msPos();
     if(!seeking){ $('#cur').textContent=fmtTime(audio.currentTime); if(audio.duration) setSeek(Math.round(audio.currentTime/audio.duration*1000)); }
-    if(typeof checkAbLoop==='function') checkAbLoop();
-    const rate=prefs.speed||1;
-    if(prefs.xfade>0&&!xfading&&wantPlay&&!curIsStream()&&prefs.repeat!==2&&!abLoop.active&&isFinite(audio.duration)&&audio.duration>(prefs.xfade*rate)+2){
-      const wallRem=(audio.duration-audio.currentTime)/rate;
+    if(prefs.xfade>0&&!xfading&&wantPlay&&!curIsStream()&&prefs.repeat!==2&&isFinite(audio.duration)&&audio.duration>prefs.xfade+2){
+      const wallRem=audio.duration-audio.currentTime;
       if(wallRem>0.2&&wallRem<=prefs.xfade){ const nid=nextId(1); if(nid!=null&&!isStreamTrack(byId(nid))) startCrossfade(nid,wallRem); }
     }
     const now=Date.now(); if(now-lastSave>1500){ lastSave=now; savePos(); }
   });
   el.addEventListener('error',()=>{ if(el===audio&&curId!=null&&audio.getAttribute('src')) toast('This file could not be played'); });
 });
-function repeatOne(){ if(prefs.repeat===2){audio.currentTime=0;syncDeckSpeed(audio);audio.play().catch(()=>{});return true;} return false; }
+function repeatOne(){ if(prefs.repeat===2){audio.currentTime=0;audio.play().catch(()=>{});return true;} return false; }
 vol.value=prefs.vol; fillR(vol);
 vol.oninput=()=>{ prefs.vol=+vol.value; if(prefs.muted){ prefs.muted=false; syncMute(); } fillR(vol); savePrefs(); if(SX.active()) SX.setVolume(prefs.vol); volNode.gain.setTargetAtTime(userGain(),ac.currentTime,0.02); };
 $('#search').addEventListener('input',e=>{ filter=e.target.value; renderSearch(); });
@@ -2237,13 +2213,13 @@ function closeNP(){
 /* favourites (tiny list in localStorage) */
 function syncFav(){
   const on=curId!=null&&favs.has(curId);
-  const none=curId==null; favBtn.disabled=none; ['catPrev','catNext','rmCur','addPlCur','trkEqBtn'].forEach(i=>{ if($('#'+i)) $('#'+i).disabled=none; });
+  const none=curId==null; favBtn.disabled=none; ['catPrev','catNext','rmCur','addPlCur'].forEach(i=>{ if($('#'+i)) $('#'+i).disabled=none; });
   favBtn.classList.toggle('on',on); favBtn.setAttribute('aria-pressed',on?'true':'false');
   favBtn.querySelector('svg').style.fill=on?'currentColor':'none';
 }
 favBtn.onclick=()=>{ if(curId==null) return; if(favs.has(curId)) favs.delete(curId); else favs.add(curId); ls.set('eqp-favs',[...favs]); syncFav(); if(libTab==='favs') renderLibList(); };
 
-/* ---------- Picker modal, Playlists, Speed, A-B Loop, Track EQ ---------- */
+/* ---------- Picker modal, Playlists ---------- */
 const pickModal=$('#pickModal'), pickList=$('#pickList'), pickTitle=$('#pickTitle');
 function closePickModal(){ pickModal.hidden=true; pickModal.classList.remove('show'); }
 $('#pickCancel').onclick=closePickModal;
@@ -2285,99 +2261,12 @@ function openAddToPlaylist(trackIds){
   });
 }
 
-function syncDeckSpeed(el){
-  const r=prefs.speed||1;
-  try{
-    el.defaultPlaybackRate=r;
-    el.playbackRate=r;
-    if('preservesPitch' in el) el.preservesPitch=true;
-    else if('webkitPreservesPitch' in el) el.webkitPreservesPitch=true;
-    else if('mozPreservesPitch' in el) el.mozPreservesPitch=true;
-  }catch(e){}
-}
-function applySpeed(s){
-  prefs.speed=clamp(+s||1,0.5,2); savePrefs();
-  decks.forEach(syncDeckSpeed);
-  const lbl=(Number.isInteger(prefs.speed)?prefs.speed.toFixed(1):String(prefs.speed))+'×';
-  $('#spdBtn').textContent=lbl; $('#spdBtn').classList.toggle('on',prefs.speed!==1);
-  $('#spdMenuLbl').textContent=lbl;
-  const sel=$('#spdSel'); if(sel) sel.value=String(prefs.speed);
-  msPos();
-  if(curId!=null&&curIsStream()&&prefs.speed!==1) toast('Playback speed applies to local tracks only',2800);
-}
-function openSpeedPicker(){
-  const opts=[0.5,0.75,0.9,1,1.1,1.25,1.5,2];
-  openPickModal('Playback speed',opts.map(v=>({val:v,label:(Number.isInteger(v)?v.toFixed(1):v)+'×'+(v===1?' (Normal)':''),on:Math.abs(prefs.speed-v)<0.01})),it=>applySpeed(it.val));
-}
-$('#spdBtn').onclick=openSpeedPicker;
-$('#spdMenuBtn').onclick=openSpeedPicker;
-if($('#spdSel')) $('#spdSel').onchange=e=>applySpeed(e.target.value);
-
-function syncAbUI(){
-  const show=abLoop.open||abLoop.a!=null;
-  $('#abBar').hidden=!show;
-  $('#abBtn').classList.toggle('on',abLoop.active||abLoop.a!=null);
-  $('#abMenuLbl').textContent=abLoop.active?(fmtTime(abLoop.a)+'–'+fmtTime(abLoop.b)):(abLoop.a!=null?'A: '+fmtTime(abLoop.a):'Off');
-  const lbl=$('#abBar .ab-lbl');
-  if(abLoop.active) lbl.textContent='Loop '+fmtTime(abLoop.a)+' → '+fmtTime(abLoop.b);
-  else if(abLoop.a!=null) lbl.textContent='A: '+fmtTime(abLoop.a)+' · tap Set B';
-  else lbl.textContent='Tap Set A, then Set B';
-  drawWave();
-}
-function clearAbLoop(hideBar){
-  abLoop.a=null; abLoop.b=null; abLoop.active=false; if(hideBar) abLoop.open=false; syncAbUI();
-}
-function setAbA(){ abLoop.a=nowTime(); abLoop.b=null; abLoop.active=false; abLoop.open=true; syncAbUI(); }
-function setAbB(){
-  const t=nowTime();
-  if(abLoop.a==null){ setAbA(); return; }
-  if(t<=abLoop.a+0.2){ toast('Point B must be after point A'); return; }
-  abLoop.b=t; abLoop.active=true; abLoop.open=true; syncAbUI();
-}
-function toggleAbStep(){
-  if(abLoop.a==null){ setAbA(); }
-  else if(!abLoop.active){ setAbB(); }
-  else { clearAbLoop(true); }
-}
-function checkAbLoop(){
-  if(!abLoop.active||abLoop.a==null||abLoop.b==null||abLoop.b<=abLoop.a) return;
-  if(nowTime()>=abLoop.b){ seekTo(abLoop.a); drawWave(); }
-}
-$('#abBtn').onclick=toggleAbStep;
-$('#abMenuBtn').onclick=()=>{ abLoop.open=!abLoop.open; if(!abLoop.open&&!abLoop.active) abLoop.a=null; syncAbUI(); };
-$('#abSetA').onclick=setAbA;
-$('#abSetB').onclick=setAbB;
-$('#abClear').onclick=()=>clearAbLoop(true);
-
-function allPresetItems(curVal){
-  const items=[{val:'',label:'Global / Device Auto',sub:curVal?'':'Active',on:!curVal}];
-  Object.keys(PRESETS).forEach(n=>{ const v='b:'+n; items.push({val:v,label:n,sub:'Built-in',on:curVal===v}); });
-  Object.keys(customPresets).sort((a,b)=>a.localeCompare(b)).forEach(n=>{ const v='u:'+n; items.push({val:v,label:n,sub:'My preset',on:curVal===v}); });
-  return items;
-}
-function syncTrkEqLabel(){
-  const lbl=$('#trkEqLbl'); if(!lbl) return;
-  const v=curId!=null?trkEqMap[String(curId)]:'';
-  lbl.textContent=v?v.slice(2):'Auto';
-}
 $('#addPlCur').onclick=()=>{ if(curId!=null) openAddToPlaylist([curId]); };
-$('#trkEqBtn').onclick=()=>{
-  if(curId==null) return;
-  const key=String(curId), cur=trkEqMap[key]||'';
-  openPickModal('Track EQ Preset',allPresetItems(cur),it=>{
-    if(!it.val) delete trkEqMap[key]; else trkEqMap[key]=it.val;
-    ls.set('eqp-trk-eq',trkEqMap);
-    maybeAutoSwitchEq(curId);
-    toast(it.val?'Track EQ: '+it.label:'Track EQ: Auto');
-  });
-};
-
 /* ••• menu */
 function closeMore(){ morePop.hidden=true; moreBtn.setAttribute('aria-expanded','false'); }
 moreBtn.onclick=e=>{
   e.stopPropagation();
   if(!morePop.hidden){ closeMore(); return; }
-  syncTrkEqLabel();
   const r=moreBtn.getBoundingClientRect();
   morePop.hidden=false; moreBtn.setAttribute('aria-expanded','true');
   morePop.style.top=Math.min(window.innerHeight-morePop.offsetHeight-12,r.bottom+8)+'px';
@@ -2525,8 +2414,6 @@ document.addEventListener('keydown',e=>{
   else if(e.shiftKey&&e.key==='ArrowRight'){ e.preventDefault(); $('#next').click(); }
   else if(e.shiftKey&&e.key==='ArrowLeft'){ e.preventDefault(); $('#prev').click(); }
   else if(e.key==='m'||e.key==='M'){ e.preventDefault(); $('#muteBtn').click(); }
-  else if(e.key==='['){ e.preventDefault(); setAbA(); }
-  else if(e.key===']'){ e.preventDefault(); setAbB(); }
 });
 
 function initShell(){
@@ -2624,8 +2511,6 @@ function applyMotion(){
 motTog.onclick=()=>{ prefs.motion=prefs.motion===false; savePrefs(); applyMotion(); };
 function initGlue(){
   applyMotion();
-  applySpeed(prefs.speed);
-  syncAbUI();
   syncDevEqUI();
   initShell();
   syncLyrUI();
@@ -2639,36 +2524,27 @@ async function init(){
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   try{
     if('serviceWorker' in navigator && /^https?:/.test(location.protocol)){
-      const hadCtrl=!!navigator.serviceWorker.controller;
-      let swReloading=false, pendingAutoUpd=false, lastUpdChk=Date.now();
-      const applyAutoUpd=()=>{
-        if(swReloading) return;
-        swReloading=true;
-        try{ flushSaves(); }catch(e){}
-        location.reload();
+      let updating=false, lastUpdChk=Date.now();
+      const showUpd=reg=>{
+        const b=$('#updBar'); b.hidden=false;
+        b.onclick=()=>{
+          if(updating) return;
+          updating=true; b.disabled=true; b.textContent='Updating…';
+          try{ flushSaves(); }catch(e){}
+          if(reg.waiting) reg.waiting.postMessage('skip'); else location.reload();
+        };
       };
-      const scheduleAutoUpd=()=>{
-        if(!hadCtrl||swReloading) return;
-        if(isPausedNow()||curId==null){ applyAutoUpd(); return; }
-        pendingAutoUpd=true;
-        const b=$('#updBar'); b.hidden=false; b.textContent='Update ready · applies on pause (tap to reload)';
-        b.onclick=()=>{ b.disabled=true; b.textContent='Updating…'; applyAutoUpd(); };
-      };
-      navigator.serviceWorker.addEventListener('controllerchange',scheduleAutoUpd);
-      decks.forEach(d=>{
-        d.addEventListener('pause',()=>{ if(pendingAutoUpd&&!wantPlay) applyAutoUpd(); });
-        d.addEventListener('ended',()=>{ if(pendingAutoUpd&&!wantPlay) applyAutoUpd(); });
-      });
+      navigator.serviceWorker.addEventListener('controllerchange',()=>{ if(updating) location.reload(); });
       navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).catch(()=>{}).then(reg=>{
         if(!reg) return;
-        reg.update().catch(()=>{});
-        if(reg.waiting&&navigator.serviceWorker.controller) reg.waiting.postMessage('skip');
+        if(reg.waiting&&navigator.serviceWorker.controller) showUpd(reg);
         reg.addEventListener('updatefound',()=>{
-          const w=reg.installing;
-          if(w) w.addEventListener('statechange',()=>{
-            if(w.state==='installed'&&navigator.serviceWorker.controller) w.postMessage('skip');
+          const w=reg.installing; if(!w) return;
+          w.addEventListener('statechange',()=>{
+            if(w.state==='installed'&&navigator.serviceWorker.controller) showUpd(reg);
           });
         });
+        reg.update().catch(()=>{});
         document.addEventListener('visibilitychange',()=>{
           if(!document.hidden&&Date.now()-lastUpdChk>30000){ lastUpdChk=Date.now(); reg.update().catch(()=>{}); }
         });
