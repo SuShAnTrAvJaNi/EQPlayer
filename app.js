@@ -1795,6 +1795,121 @@ $('#prev').onclick=()=>{
   if(nowTime()>3){seekTo(0);return;}
   const n=nextId(-1); if(n!=null) loadTrack(n,{play:true});
 };
+/* ---------- Now Playing: swipe left/right to preview and change tracks ---------- */
+(()=>{
+  const stageEl=$('#stage'), np=$('#sPlayer');
+  const artWrap=np.querySelector('.artwrap'), metaRow=np.querySelector('.metarow');
+  const artEl=$('#art'), peekArt=$('#peekArt'), peekMeta=$('#peekMeta');
+  const NO_SWIPE='button,input,select,textarea,label,a,#scrub,#seek,[data-noswipe],#lyrWrap';
+  const cards=[artEl,peekArt,metaRow,peekMeta];
+  const W=()=>np.clientWidth+40;                       // far enough to park a card just outside the sheet
+  const scale=()=>stageEl.classList.contains('paused')?.78:1;
+  const T_COMMIT='transform 300ms cubic-bezier(.2,.9,.25,1)';
+  const T_SNAP='transform 420ms cubic-bezier(.34,1.56,.64,1)';   // slight overshoot = spring back
+  let g=null, peekTok=0, peekUrl=null, suppressClick=false;
+
+  const setTrans=t=>cards.forEach(el=>{ el.style.transition=t; });
+  const moveArt=(x,s)=>{ artEl.style.transform=`translate3d(${x}px,0,0) scale(${s})`; };
+  const movePeekArt=(x,s)=>{ peekArt.style.transform=`translate3d(${x}px,0,0) scale(${s})`; };
+  const moveMeta=x=>{ metaRow.style.transform=`translate3d(${x}px,0,0)`; };
+  function resetAll(){
+    setTrans('none');
+    cards.forEach(el=>{ el.style.transform=''; });
+    peekArt.style.visibility=''; peekMeta.style.visibility='';
+    void artEl.offsetWidth;                            // flush with transitions off so nothing animates back
+    cards.forEach(el=>{ el.style.transition=''; });
+  }
+  function showPeek(id){
+    const t=byId(id);
+    peekMeta.querySelector('.title').textContent=t?t.title:'';
+    peekMeta.querySelector('.artist').textContent=t?(t.artist||'Unknown artist'):'';
+    peekArt.style.backgroundImage=''; peekArt.textContent='♪';
+    const tok=++peekTok;
+    store.cover(id).then(c=>{
+      if(tok!==peekTok) return;
+      if(c&&c.buf){
+        const url=URL.createObjectURL(new Blob([c.buf],{type:c.type||'image/jpeg'}));
+        if(peekUrl&&!artEl.style.backgroundImage.includes(peekUrl)) URL.revokeObjectURL(peekUrl);
+        peekUrl=url; peekArt.style.backgroundImage='url("'+url+'")'; peekArt.textContent='';
+      }
+    }).catch(()=>{});
+  }
+  function velocity(gg){
+    const s=gg.samples; if(s.length<2) return 0;
+    const a=s[0], b=s[s.length-1], dt=b.t-a.t;
+    return dt>0?(b.x-a.x)/dt:0;
+  }
+
+  [artWrap,metaRow].forEach(el=>el.addEventListener('pointerdown',e=>{
+    if(e.button!==0||e.target.closest(NO_SWIPE)||stageEl.classList.contains('lyr-on')) return;
+    g=null;
+    ensureUnlocked();
+    g={id:e.pointerId,el,x0:e.clientX,y0:e.clientY,mode:null,dir:0,peek:null,dx:0,samples:[]};
+  }));
+
+  window.addEventListener('pointermove',e=>{
+    if(!g||e.pointerId!==g.id) return;
+    const dx=e.clientX-g.x0, dy=e.clientY-g.y0;
+    if(!g.mode){
+      if(Math.abs(dx)<8&&Math.abs(dy)<8) return;
+      if(Math.abs(dx)<=Math.abs(dy)){ g=null; return; }   // vertical: scrolling, leave it alone
+      g.mode='h';
+      try{ g.el.setPointerCapture(g.id); }catch(_){}
+      setTrans('none'); document.body.classList.add('swiping');
+    }
+    g.dx=dx;
+    const dir=dx<0?-1:1;
+    if(dir!==g.dir){
+      g.dir=dir;
+      g.peek=nextId(dir<0?1:-1);                         // -1 = swipe left = next; +1 = swipe right = previous
+      if(g.peek===curId) g.peek=null;
+      if(g.peek!=null) showPeek(g.peek);
+    }
+    const x=dx*(g.peek!=null?1:.25);                     // no track that way: rubber-band resistance
+    moveArt(x,scale()); moveMeta(x);
+    g.samples.push({t:e.timeStamp,x:dx});
+    while(g.samples.length>2&&e.timeStamp-g.samples[0].t>120) g.samples.shift();
+    if(g.peek!=null){
+      const side=dir<0?1:-1;                             // incoming card enters from the side it will come from
+      peekArt.style.visibility='visible'; peekMeta.style.visibility='visible';
+      movePeekArt(x+side*W(),scale());
+      peekMeta.style.transform=`translate3d(${side*W()}px,0,0)`;
+    }
+  });
+
+  function finish(e,cancelled){
+    if(!g||e.pointerId!==g.id) return;
+    const gg=g; g=null; document.body.classList.remove('swiping');
+    if(gg.mode!=='h') return;
+    suppressClick=true; setTimeout(()=>{ suppressClick=false; },350);
+    const dx=gg.dx, v=velocity(gg), wid=np.clientWidth;
+    const flick=Math.abs(v)>0.6&&Math.sign(v)===Math.sign(dx)&&Math.abs(dx)>30;
+    const commit=!cancelled&&gg.peek!=null&&(Math.abs(dx)>=0.32*wid||flick);
+    const side=gg.dir<0?1:-1;
+    if(commit){
+      setTrans(T_COMMIT);
+      moveArt(gg.dir*W(),scale()); moveMeta(gg.dir*W()); movePeekArt(0,scale());
+      const id=gg.peek, url=peekArt.style.backgroundImage;
+      setTimeout(()=>{
+        // the incoming artwork is already on screen, so setting it here avoids a flash
+        artEl.style.backgroundImage=url; if(url) artEl.textContent='';
+        loadTrack(id,{play:true});
+        resetAll();
+      },300);
+    } else {
+      setTrans(T_SNAP);
+      moveArt(0,scale()); moveMeta(0);
+      if(gg.peek!=null) movePeekArt(side*W(),scale());
+      setTimeout(resetAll,430);
+    }
+  }
+  window.addEventListener('pointerup',e=>finish(e,false));
+  window.addEventListener('pointercancel',e=>finish(e,true));
+  window.addEventListener('click',e=>{
+    if(suppressClick){ e.stopPropagation(); e.preventDefault(); suppressClick=false; }
+  },true);
+})();
+
 const shufBtn=$('#shuf'), repBtn=$('#rep');
 function syncModes(){ shufBtn.classList.toggle('on',prefs.shuffle); repBtn.classList.toggle('on',prefs.repeat>0); repBtn.innerHTML=prefs.repeat===2?ICON.rep1:ICON.rep; }
 shufBtn.onclick=()=>{prefs.shuffle=!prefs.shuffle;savePrefs();syncModes();};

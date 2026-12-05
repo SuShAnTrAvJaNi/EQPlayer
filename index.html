@@ -33,9 +33,10 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
     <button id="npClose" aria-label="Close Now Playing"><svg class="s" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
     <div id="grab" role="button" tabindex="0" aria-label="Collapse Now Playing"><i></i></div>
     <div class="npbar"><div id="art2"></div><div class="npbt"><div class="t" id="tTitle2"></div><div class="a" id="tArtist2"></div></div></div>
-    <div class="artwrap"><div id="art">♪</div><div id="lyrWrap" class="glass" hidden><div id="lyrScroll"><div id="lyrInner"></div></div><div id="lyrMsg" hidden></div><button id="lyrSync" hidden>Sync</button></div></div>
+    <div class="artwrap"><div id="art">♪</div><div id="peekArt" aria-hidden="true"></div><div id="lyrWrap" class="glass" hidden><div id="lyrScroll"><div id="lyrInner"></div></div><div id="lyrMsg" hidden></div><button id="lyrSync" hidden>Sync</button></div></div>
     <div class="pright">
       <div class="metarow">
+        <div id="peekMeta" aria-hidden="true"><div class="title"></div><div class="artist"></div></div>
         <div class="meta">
           <div class="title" id="tTitle">No track loaded</div>
           <div class="artist" id="tArtist">&nbsp;</div>
