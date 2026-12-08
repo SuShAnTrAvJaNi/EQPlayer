@@ -159,6 +159,18 @@ limiterIn.connect(mSplitIn); mSplitIn.connect(mSplit); mSplit.connect(mAn[0],0);
 mAn.forEach(a=>a.connect(meterMute)); meterMute.connect(ac.destination);
 
 const userGain=()=>prefs.muted?0:prefs.vol*prefs.vol;
+// A stop or start that cuts the waveform abruptly makes a click, so the master gain is ramped around play/pause.
+let fadeOutT=0;
+function fadeOutThenPause(){
+  const t=ac.currentTime; volNode.gain.cancelScheduledValues(t); volNode.gain.setTargetAtTime(0,t,0.004);
+  clearTimeout(fadeOutT);
+  fadeOutT=setTimeout(()=>{ fadeOutT=0; audio.pause(); },30);
+}
+function fadeInForPlay(){
+  clearTimeout(fadeOutT); fadeOutT=0;
+  const t=ac.currentTime; volNode.gain.cancelScheduledValues(t);
+  volNode.gain.setValueAtTime(volNode.gain.value,t); volNode.gain.setTargetAtTime(userGain(),t,0.006);
+}
 volNode.gain.value=userGain();
 let vizDirty=true;
 
@@ -1476,6 +1488,7 @@ async function loadTrack(id,opts){
   if(opts.play&&pauseAt>askedAt){ wantPlay=false; }
   else if(opts.play){
     try{ac.resume();}catch(e){}
+    fadeInForPlay();
     const p=audio.play();
     if(p&&p.catch) p.catch(()=>toast('Tap ▶ to start playback'));
   }
@@ -1764,6 +1777,7 @@ function startPlayback(){
   if(curId!=null&&srcId!==curId&&!curIsStream()){ loadTrack(curId,{play:true,pos:pendingPos}); return; }
   if(elBroken()){ reloadCurrent(true,'Reconnecting the song…'); return; }
   const t0=audio.currentTime;
+  fadeInForPlay();
   const p=audio.play();
   // Tapping ⏸ while play() is pending rejects it with AbortError; that must not restart playback.
   if(p&&p.catch) p.catch(e=>{ if(!wantPlay||(e&&e.name==='AbortError')) return; reloadCurrent(true,'Reconnecting the song…'); });
@@ -1786,7 +1800,7 @@ playBtn.onclick=()=>{
   kick();
   if(curIsStream()){ if(SX.active()) SX.toggle(); else SX.play(byId(curId),SX.position()); return; }
   if(curId==null){ if(lib.length){ ensureUnlocked(); queue=viewList().map(t=>t.id); loadTrack(queue[0],{play:true}); } return; }
-  if(wantPlay){ wantPlay=false; pauseAt=performance.now(); audio.pause(); }
+  if(wantPlay){ wantPlay=false; pauseAt=performance.now(); fadeOutThenPause(); }
   else { unlocked=true; startPlayback(); }
 };
 $('#next').onclick=()=>{ ensureUnlocked(); const n=nextId(1); if(n!=null) loadTrack(n,{play:true}); };
@@ -1954,7 +1968,7 @@ try{
   if('mediaSession' in navigator){
     const ms=(a,f)=>{ try{ navigator.mediaSession.setActionHandler(a,f); }catch(e){} };
     ms('play',()=>{ if(curId==null){ playBtn.click(); return; } if(curIsStream()){ if(!SX.isPlaying()) SX.toggle(); return; } kick(); startPlayback(); });
-    ms('pause',()=>{ if(curIsStream()){ if(SX.isPlaying()) SX.toggle(); return; } wantPlay=false; pauseAt=performance.now(); audio.pause(); });
+    ms('pause',()=>{ if(curIsStream()){ if(SX.isPlaying()) SX.toggle(); return; } wantPlay=false; pauseAt=performance.now(); fadeOutThenPause(); });
     ms('previoustrack',()=>$('#prev').click());
     ms('nexttrack',()=>$('#next').click());
     ms('seekto',d=>{ if(d&&d.seekTime!=null) seekTo(d.seekTime); });

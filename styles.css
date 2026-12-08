@@ -422,14 +422,15 @@ select{background-color:rgba(255,255,255,.1)}
 #sPlayer .transport button:active{transform:scale(.85)}
 .rvol{display:flex;align-items:center;gap:10px;flex:none;color:rgba(255,255,255,.6)}
 .rvol svg{width:18px;height:18px;flex:none}
-#vol{flex:1;height:24px;margin:0;--p:100%}
+#vol{flex:1;height:30px;margin:0;--p:100%}
 #vol::-webkit-slider-runnable-track{height:4px;border-radius:99px;background:linear-gradient(90deg,#fff var(--p),rgba(255,255,255,.24) var(--p));box-shadow:none;transition:height .15s ease-out}
 #vol:active::-webkit-slider-runnable-track{height:8px}
-#vol::-webkit-slider-thumb{-webkit-appearance:none;width:0;height:0;border:0;background:transparent;box-shadow:none}
+#vol::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45);margin-top:-6px;transition:transform .15s ease-out}
+#vol:active::-webkit-slider-thumb{transform:scale(1.2)}
 #vol::-moz-range-track{height:4px;border-radius:99px;background:rgba(255,255,255,.24);transition:height .15s ease-out}
 #vol::-moz-range-progress{height:4px;border-radius:99px;background:#fff;transition:height .15s ease-out}
 #vol:active::-moz-range-track,#vol:active::-moz-range-progress{height:8px}
-#vol::-moz-range-thumb{width:0;height:0;border:0;background:transparent}
+#vol::-moz-range-thumb{width:16px;height:16px;border-radius:50%;border:0;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45)}
 
 /* utility dock */
 .dock{display:flex;justify-content:center;gap:12px;flex:none}
