@@ -28,12 +28,22 @@ const $=s=>document.querySelector(s);
 const BANDS=[31,62,125,250,500,1000,2000,4000,8000,16000];
 const LBL=['31','62','125','250','500','1k','2k','4k','8k','16k'];
 const NB=BANDS.length, GMAX=12, BQ=1.41;
+// Plain arrays = 10 gains on the fixed bands. Objects also set freq / Q / type per band.
+// Bass and clarity presets: sub-bass shelf below 65 Hz, mid-bass punch at 100 Hz, mud carve at 260 Hz, presence at 1.6 kHz.
 const PRESETS={
   'Flat':[0,0,0,0,0,0,0,0,0,0],
-  'Bass boost':[6,5,4,2,1,0,0,0,0,0],
+  'Bass boost':{
+    gains:[4,2.5,-3,0,0,1.5,0,0,0,0],
+    freqs:[60,100,260,250,500,1600,2000,4000,8000,16000],
+    qs:[0.71,2.0,2.2,1.41,1.41,1.6,1.41,1.41,1.41,1.41],
+    types:['lowshelf','peaking','peaking','peaking','peaking','peaking','peaking','peaking','peaking','peaking']},
   'Treble boost':[0,0,0,0,0,0,1,3,5,6],
   'Vocal':[-2,-2,-1,0,2,4,3,1,0,-1],
-  'Loudness':[5,4,1,0,-1,0,0,2,4,3],
+  'Loudness':{
+    gains:[4,2,-2.5,0,0,1.5,0,0,2,3],
+    freqs:[60,100,260,250,500,1600,2000,4000,8000,16000],
+    qs:[0.71,2.0,2.2,1.41,1.41,1.6,1.41,1.41,1.41,0.71],
+    types:['lowshelf','peaking','peaking','peaking','peaking','peaking','peaking','peaking','peaking','highshelf']},
   'Late night':[3,2,0,-1,-2,-2,-1,-1,-2,-3]
 };
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
@@ -93,7 +103,7 @@ const preNode=ac.createGain();
 const dryGain=ac.createGain(), wetGain=ac.createGain();
 const mkBand=(f,i)=>{const n=ac.createBiquadFilter();n.type=(state.types&&state.types[i])||'peaking';n.frequency.value=f;n.Q.value=(state.qs&&state.qs[i])||BQ;n.gain.value=0;return n;};
 const mkShelf=(type,f)=>{const n=ac.createBiquadFilter();n.type=type;n.frequency.value=f;n.gain.value=0;return n;};
-const BASS_HZ=110, TREBLE_HZ=7500;
+const BASS_HZ=60, TREBLE_HZ=7500;   // bass shelf below 65 Hz: its wide slope must not reach the 200-300 Hz mud range
 const bassNode=mkShelf('lowshelf',BASS_HZ), trebleNode=mkShelf('highshelf',TREBLE_HZ);
 const filters=state.freqs.map(mkBand);
 // never connected: exact target values for the headroom calculation
@@ -102,7 +112,7 @@ const shadow=state.freqs.map(mkBand);
 const allShadow=[shadowBass,shadowTreble].concat(shadow);
 const limiterIn=ac.createGain();
 const limiter=ac.createDynamicsCompressor();
-limiter.threshold.value=-3.0; limiter.knee.value=6; limiter.ratio.value=12; limiter.attack.value=0.003; limiter.release.value=0.18;
+limiter.threshold.value=-1.0; limiter.knee.value=0; limiter.ratio.value=20; limiter.attack.value=0.001; limiter.release.value=0.05;
 const master=ac.createGain();
 const an=ac.createAnalyser(); an.fftSize=4096; an.smoothingTimeConstant=0.45; an.minDecibels=-88; an.maxDecibels=-18;
 const volNode=ac.createGain();
@@ -202,14 +212,14 @@ function recompute(){
   // and never moves the user's preamp slider.
   grDb=0;
   if(state.auto&&!state.bypass){
-    let peak=0; for(let k=0;k<NPTS;k++) if(curve[k]>peak) peak=curve[k];
-    // only boosts above +6 dB are trimmed, by half of the excess, and never more than 6 dB,
-    // so ordinary EQ moves keep their loudness
-    grDb=Math.round(Math.min(6,Math.max(0,peak-6)*0.5)*10)/10;
+    // Negative headroom = the largest boost the EQ adds anywhere (effectivePreamp = manual - maxBoost).
+    // The peak of the combined response is used, so overlapping boosts count too; it is never below the largest single band gain.
+    let maxBoost=0; for(let k=0;k<NPTS;k++) if(curve[k]>maxBoost) maxBoost=curve[k];
+    grDb=Math.round(maxBoost*10)/10;
   }
   rgActiveDb=curRgTrim();
   const baseDb=state.bypass?rgActiveDb:(state.pre-grDb+rgActiveDb);
-  preNode.gain.setTargetAtTime(Math.pow(10,baseDb/20),ac.currentTime,0.03);
+  preNode.gain.setTargetAtTime(Math.pow(10,baseDb/20),ac.currentTime,0.015);
 }
 let applying=false;
 function update(){
@@ -475,8 +485,9 @@ function applyPreset(v,isAuto){
   if(!v) return;
   applying=true;
   if(v.startsWith('b:')){
-    const g=PRESETS[v.slice(2)]; if(!g){applying=false;return;}
-    state.gains=g.slice(); state.freqs=BANDS.slice(); state.qs=Array(NB).fill(BQ); state.types=Array(NB).fill('peaking');
+    const pr=PRESETS[v.slice(2)]; if(!pr){applying=false;return;}
+    const p=Array.isArray(pr)?{gains:pr}:pr;
+    state.gains=p.gains.slice(); state.freqs=(p.freqs||BANDS).slice(); state.qs=(p.qs||Array(NB).fill(BQ)).slice(); state.types=(p.types||Array(NB).fill('peaking')).slice();
     state.auto=true; state.bass=0; state.treble=0;
   }else{
     const p=customPresets[v.slice(2)]; if(!validState(p)){applying=false;return;}
