@@ -103,13 +103,6 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
     <button id="reset">Reset</button>
   </div>
   <div class="pills" id="eqModes"><button data-m="sl" class="on">Sliders</button><button data-m="tn">Tone</button><button data-m="rv">Reverb</button></div>
-  <div class="eqpre">
-    <div class="pre">
-      <div class="phead"><span class="lab">Preamp</span><output id="preO"></output></div>
-      <div class="pill" id="pre" role="slider" tabindex="0" aria-label="Preamp" aria-valuemin="-24" aria-valuemax="6"><div class="pzero"></div><div class="pfill"></div><div class="pthumb"></div></div>
-      <div class="pscale"><span style="left:calc(13px + (100% - 26px) * 0)">−24</span><span style="left:calc(13px + (100% - 26px) * .4)">−12</span><span style="left:calc(13px + (100% - 26px) * .6)">−6</span><span style="left:calc(13px + (100% - 26px) * .8)">0</span><span style="left:calc(13px + (100% - 26px) * 1)">+6</span></div>
-    </div>
-  </div>
 
   <div class="panel pn-sl">
     <div class="viz" id="vizBox" title="Tap to switch between spectrum and scope"><canvas id="viz"></canvas></div>
@@ -147,6 +140,11 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
 
   <div class="panel pn-tn">
     <div class="tone" id="tone">
+      <div class="pre">
+        <div class="phead"><span class="lab">Preamp</span><output id="preO"></output></div>
+        <div class="pill" id="pre" role="slider" tabindex="0" aria-label="Preamp" aria-valuemin="-24" aria-valuemax="6"><div class="pzero"></div><div class="pfill"></div><div class="pthumb"></div></div>
+        <div class="pscale"><span style="left:calc(13px + (100% - 26px) * 0)">−24</span><span style="left:calc(13px + (100% - 26px) * .4)">−12</span><span style="left:calc(13px + (100% - 26px) * .6)">−6</span><span style="left:calc(13px + (100% - 26px) * .8)">0</span><span style="left:calc(13px + (100% - 26px) * 1)">+6</span></div>
+      </div>
       <div class="kgrid">
         <div class="kn" id="knBass"></div>
         <div class="kn" id="knTreble"></div>
