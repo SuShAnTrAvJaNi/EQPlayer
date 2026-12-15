@@ -9,8 +9,16 @@
 (function (g) {
   'use strict';
 
-  const SAVED_CFG = (() => { try { return JSON.parse(localStorage.getItem('eqp-cfg-v1') || '{}'); } catch (e) { return {}; } })();
-  const CFG = Object.assign({}, g.EQP_CONFIG || {}, SAVED_CFG);
+  // Keys saved in Settings override config.js. CFG is refreshed when Settings saves new keys (no reload needed).
+  const CFG = {};
+  function loadCfg() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('eqp-cfg-v1') || '{}') || {}; } catch (e) { saved = {}; }
+    Object.keys(CFG).forEach((k) => { delete CFG[k]; });
+    Object.assign(CFG, g.EQP_CONFIG || {}, saved);
+  }
+  loadCfg();
+  if (g.addEventListener) g.addEventListener('eqp-config-changed', loadCfg);
   const KEY = 'eqp-stream-auth-v1';
   const SPOTIFY_API = 'https://api.spotify.com/v1';
   const SPOTIFY_ACCOUNTS = 'https://accounts.spotify.com';
@@ -110,7 +118,7 @@
     const state = u.searchParams.get('state');
     const err = u.searchParams.get('error');
     if (!code && !err) return null;
-    history.replaceState(null, '', u.pathname);
+    history.replaceState(null, '', u.pathname + u.hash);   // drop only the OAuth query; keep any #hash
     let pk = null;
     try { pk = JSON.parse(sessionStorage.getItem('eqp-spotify-pkce') || 'null'); } catch (e) { pk = null; }
     sessionStorage.removeItem('eqp-spotify-pkce');
@@ -251,6 +259,7 @@
   async function spotifyPlayer() {
     if (sp.player && sp.deviceId) return;
     if (!sp.ready) {
+      if (sp.player) { try { sp.player.disconnect(); } catch (e) { /* already gone */ } sp.player = null; }
       sp.ready = (async () => {
         await loadSpotifySdk();
         return new Promise((resolve, reject) => {
@@ -262,7 +271,11 @@
           sp.player = p;
           const fail = (code, msg) => reject(new StreamError(code, msg));
           p.addListener('ready', ({ device_id }) => { sp.deviceId = device_id; resolve(); });
-          p.addListener('not_ready', () => { sp.deviceId = null; });
+          p.addListener('not_ready', () => {
+            // the device dropped: forget it so the next play reconnects instead of PUTting to device_id=null
+            sp.deviceId = null; sp.ready = null;
+            emit('error', new StreamError('no_device', 'Spotify player disconnected. Press play to reconnect.'));
+          });
           p.addListener('player_state_changed', onSpotifyState);
           p.addListener('initialization_error', ({ message }) => fail('init', 'Spotify player could not start: ' + message));
           p.addListener('authentication_error', () => fail('auth', 'Spotify sign-in expired. Reconnect Spotify in Settings.'));
@@ -410,9 +423,12 @@
     const mk = await appleInstance();
     if (!mk.isAuthorized) await mk.authorize();
     try {
-      await mk.setQueue({ songs: [track.ext] });
+      await mk.setQueue({ songs: [track.ext], startPlaying: false });
+      // seek before playing, so nothing audible starts from 0:00; fall back to seeking after play if the engine refuses
+      let seeked = !positionSec;
+      if (positionSec) { try { await mk.seekToTime(positionSec); seeked = true; } catch (e) { seeked = false; } }
       await mk.play();
-      if (positionSec) await mk.seekToTime(positionSec);
+      if (!seeked) await mk.seekToTime(positionSec);
     } catch (err) {
       // only a real subscription problem is reported as one; anything else is a playback failure
       const msg = String((err && (err.message || err.name)) || '');

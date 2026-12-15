@@ -217,4 +217,21 @@ const H = window.EQHelpers;
   console.log('ok  USB folder tree navigation & sorting');
 }
 
+// ---------- review-fix regressions ----------
+{
+  // unknown duration must not guess between several recordings
+  const two = [{ syncedLyrics: '[00:01.00]a', duration: 100 }, { syncedLyrics: '[00:01.00]b', duration: 300 }];
+  assert.strictEqual(E.pickBest(two, 0), null, 'ambiguous results without a duration are rejected');
+  assert.strictEqual(E.pickBest([two[1]], 0).syncedLyrics, '[00:01.00]b', 'a single candidate is still accepted');
+
+  // malformed JSON is reported instead of silently becoming "unrecognized"
+  assert.throws(() => H.parsePresetImport('{ "gains": [1,2,', 'broken.json'), (e) => e.code === 'bad-json');
+  assert.strictEqual(H.parsePresetImport('just some text', 'x.txt'), null);
+
+  // control characters are stripped from bundle preset names too
+  const bundle = JSON.stringify({ 'Wa\u0007rm': { gains: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] } });
+  assert.strictEqual(H.parsePresetImport(bundle, 'b.json')[0].name, 'Warm');
+  console.log('ok  review-fix regressions (pickBest, bad JSON, bundle names)');
+}
+
 console.log('\nall engine tests passed');

@@ -69,9 +69,17 @@
 
     const usedFreqs = selected.map((x) => x.freq);
     const padFreqs = DEFAULT_FREQS.filter((df) => usedFreqs.every((uf) => Math.abs(uf - df) / df > 0.15));
+    // Padding bands must never repeat a frequency that is already in use.
+    const nextPad = () => {
+      if (padFreqs.length) return padFreqs.shift();
+      const free = DEFAULT_FREQS.find((df) => selected.every((x) => x.freq !== df));
+      if (free != null) return free;
+      let f = 20000;
+      while (selected.some((x) => x.freq === f)) f--;
+      return f;
+    };
     while (selected.length < 10) {
-      const f = padFreqs.length ? padFreqs.shift() : DEFAULT_FREQS[selected.length];
-      selected.push({ type: 'peaking', freq: f, gain: 0, q: 1.41 });
+      selected.push({ type: 'peaking', freq: nextPad(), gain: 0, q: 1.41 });
     }
     selected.sort((a, b) => a.freq - b.freq);
 
@@ -125,6 +133,7 @@
     const trimmed = String(text || '').trim();
     if (!trimmed) return null;
 
+    let jsonSyntaxError = false;
     if (trimmed.startsWith('{')) {
       try {
         const obj = JSON.parse(trimmed);
@@ -139,15 +148,16 @@
           const out = [];
           for (const [k, v] of Object.entries(bundle)) {
             const norm = normalizePresetObj(v);
-            if (norm) out.push({ name: String(k).trim().slice(0, 30) || baseName, preset: norm });
+            if (norm) out.push({ name: String(k).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 30) || baseName, preset: norm });
           }
           if (out.length) return out;
         }
-      } catch (e) { /* fall through to AutoEQ parser */ }
+      } catch (e) { jsonSyntaxError = e instanceof SyntaxError; /* otherwise fall through to the AutoEQ parser */ }
     }
 
     const aeq = parseAutoEqText(trimmed);
     if (aeq) return [{ name: baseName, preset: aeq }];
+    if (jsonSyntaxError) { const err = new Error('Invalid JSON preset file'); err.code = 'bad-json'; throw err; }
     return null;
   }
 

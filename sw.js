@@ -1,4 +1,4 @@
-const C='eqp-v23';
+const C='eqp-v24';
 const X='eqp-ext-v1';   // third-party libraries (Whisper runtime, WASM): cache-first, kept across app versions
 const FILES=['./','./index.html','./styles.css','./app.js','./config.js','./dsp/helpers.js','./manifest.json','./icon-180.png','./icon-192.png','./icon-512.png','./lyrics/engine.js','./lyrics/worker.js','./streaming/providers.js'];
 // No skipWaiting on install: a new version waits until the page asks for it (the Update prompt).
@@ -15,8 +15,13 @@ self.addEventListener('fetch',e=>{
     }
     return;
   }
-  e.respondWith(fetch(q).then(r=>{
-    if(r&&r.ok){const cp=r.clone();caches.open(C).then(c=>c.put(q,cp));} // only cache good responses
+  // Network-first, but give up after 3 s and serve the cached copy, so a "lie-fi" connection cannot stall the app.
+  const fromCache=()=>caches.match(q).then(m=>m||(q.mode==='navigate'?caches.match('./index.html'):Response.error()));
+  const net=fetch(q).then(r=>{
+    if(r&&r.ok){const cp=r.clone();caches.open(C).then(c=>c.put(q,cp));} // only cache good responses (also refreshes the cache after a timeout)
     return r;
-  }).catch(()=>caches.match(q).then(m=>m||(q.mode==='navigate'?caches.match('./index.html'):Response.error()))));
+  });
+  net.catch(()=>{});   // the race below handles failures; this just prevents an unhandled-rejection log
+  const timeout=new Promise(res=>setTimeout(()=>res(null),3000));
+  e.respondWith(Promise.race([net,timeout.then(()=>caches.match(q).then(m=>m||net))]).catch(fromCache));
 });
