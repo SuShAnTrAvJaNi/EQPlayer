@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#0a0a0c">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" href="icon-192.png">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>EQ Player</title>
 <link rel="stylesheet" href="styles.css">
 <script>/* applies the saved accent before first paint, so the default red does not flash */
@@ -128,7 +128,7 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
           <option value="highshelf">High Shelf</option>
         </select>
         <button id="pResetBand">Reset band</button>
-        <button id="pClose" aria-label="Close parametric editor">✕</button>
+        <button id="pClose" aria-label="Close parametric editor"><svg class="s" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>
       <div class="pbar-ctrls">
         <label class="pctl"><span>Freq <output id="pFreqO">31 Hz</output></span><input type="range" id="pFreq" min="0" max="1000" value="0" aria-label="Band frequency"></label>

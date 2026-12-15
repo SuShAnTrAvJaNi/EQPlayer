@@ -1,6 +1,6 @@
 /* EQ Player runtime configuration.
  *
- * This is a plain plain-HTML app, so there is no build step to read .env files.
+ * This is a plain-HTML app, so there is no build step to read .env files.
  * The VITE_* names mirror what you would put in a Vite .env file. If you bundle the
  * app later, generate this file from your environment (only VITE_* values belong here:
  * everything in this file is visible to anyone who loads the page).

@@ -16,7 +16,8 @@
   const TRANSFORMERS_URL = CFG.VITE_TRANSFORMERS_URL || 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm';
   const CACHE_DB = 'eqplayer-lyrics';
   const CACHE_STORE = 'lrc';
-  const MISS_TTL = 7 * 24 * 3600 * 1000;
+  const MISS_TTL = 24 * 3600 * 1000;               // LRCLIB misses are retried daily: lyrics get added and tags get fixed
+  const AI_MISS_TTL = 7 * 24 * 3600 * 1000;        // an empty transcription is expensive to repeat
   const FETCH_TIMEOUT = 8000;
   const MAX_AI_SECONDS = 20 * 60;
   const SAMPLE_RATE = 16000;
@@ -137,6 +138,8 @@
     const fmt = d[4];                                     // 1 = MPEG frames, 2 = milliseconds
     const type = d[5];                                    // 1 = lyrics
     if (type !== 1) return null;
+    // MPEG-frame timing needs a header scan; millisecond timestamps (fmt 2) never do, so only scan when needed
+    if (fmt !== 2 && typeof timing === 'function') timing = timing();
     let p = skipTerminated(d, 6, enc);
     const tl = termLen(enc);
     const entries = [];
@@ -186,7 +189,7 @@
       }
       if (!d.length) continue;
       try {
-        if ((id === 'SYLT' || id === 'SLT') && !res.synced) res.synced = decodeSylt(d, mpegTiming(full, 10 + size));
+        if ((id === 'SYLT' || id === 'SLT') && !res.synced) res.synced = decodeSylt(d, () => mpegTiming(full, 10 + size));
         else if ((id === 'USLT' || id === 'ULT') && !res.plain) res.plain = decodeUslt(d);
       } catch (e) { /* malformed frame: ignore it */ }
     }
@@ -221,7 +224,8 @@
   // because lyrics for a different recording of the same title are worse than no lyrics.
   function pickBest(list, dur) {
     const usable = (list || []).filter((r) => r && (r.syncedLyrics || r.plainLyrics) && !r.instrumental);
-    const pool = dur > 0 ? usable.filter((r) => Math.abs((r.duration || 0) - dur) <= 3) : usable;
+    // Unknown duration: only trust an unambiguous single candidate, never guess between several recordings.
+    const pool = dur > 0 ? usable.filter((r) => Math.abs((r.duration || 0) - dur) <= 3) : (usable.length === 1 ? usable : []);
     return pool.find((r) => r.syncedLyrics) || pool[0] || null;
   }
 
@@ -229,7 +233,9 @@
     // "Song - 2012 Remaster" and "Song (Live)" are usually listed under the plain title
     // downloader tags such as "Song - Spotimate.app" or "Song [example.com]" are not part of the title
     const untagged = String(meta.title || '').replace(/\s*[-–|]\s*[^-–|]*\b[a-z0-9-]+\.(app|com|net|org|io|to|fm|me|xyz)\b[^-–|]*$/i, '').replace(/\s*\[[^\]]*\.(app|com|net|org|io|to|fm|me|xyz)\]\s*$/i, '');
-    const clean = untagged.replace(/\s+[-–]\s+.*\b(remaster(ed)?|live|mono|stereo|version)\b.*$/i, '').replace(/\s*\((remaster(ed)?|live)[^)]*\)\s*$/i, '').trim();
+    const clean = untagged.replace(/\s+[-–]\s+.*\b(remaster(ed)?|live|mono|stereo|version)\b.*$/i, '').replace(/\s*\((remaster(ed)?|live)[^)]*\)\s*$/i, '')
+      .replace(/\s*[(\[]\s*from\b[^)\]]*[)\]]\s*$/i, '')   // soundtrack suffix: Song (From "Movie")
+      .trim();
     const base = { track_name: clean || meta.title, artist_name: meta.artist || '' };
     let rec = null;
     if (meta.album && meta.duration > 0 && meta.artist) {   // /get needs an artist; without one, go to /search
@@ -297,7 +303,7 @@
   })();
 
   async function cachedLrclib(meta, sig) {
-    const key = 'lrclib|' + norm(meta.artist) + '|' + norm(meta.title) + '|' + Math.round(meta.duration || 0);
+    const key = 'lrclib|' + norm(meta.artist) + '|' + norm(meta.title) + '|' + norm(meta.album) + '|' + Math.round(meta.duration || 0);
     const c = await cache.get(key);
     if (c && (c.found || Date.now() - c.ts < MISS_TTL)) return c.found ? c : null;
     let res;
@@ -370,16 +376,20 @@
   async function decodeTo16k(buf) {
     const OAC = g.OfflineAudioContext || g.webkitOfflineAudioContext;
     if (!OAC) throw new Error('OfflineAudioContext is not available.');
-    const probe = new OAC(1, 1, 44100);
-    const decoded = await probe.decodeAudioData(buf.slice(0));
-    const len = Math.max(1, Math.ceil(decoded.duration * SAMPLE_RATE));
-    const off = new OAC(1, len, SAMPLE_RATE);
-    const src = off.createBufferSource();
-    src.buffer = decoded;
-    src.connect(off.destination);
-    src.start(0);
-    const rendered = await off.startRendering();
-    return rendered.getChannelData(0);
+    // Decoding straight into a 16 kHz context resamples while decoding, so the full-rate PCM (several hundred MB
+    // for a long track) is never held in memory. Channels are then averaged to mono by hand.
+    const ctx = new OAC(1, 1, SAMPLE_RATE);
+    const decoded = await ctx.decodeAudioData(buf.slice(0));
+    const n = decoded.length, chs = decoded.numberOfChannels;
+    if (chs === 1) return decoded.getChannelData(0);
+    const mono = new Float32Array(n);
+    for (let c = 0; c < chs; c++) {
+      const ch = decoded.getChannelData(c);
+      for (let i = 0; i < n; i++) mono[i] += ch[i];
+    }
+    const inv = 1 / chs;
+    for (let i = 0; i < n; i++) mono[i] *= inv;
+    return mono;
   }
 
   async function transcribeLocal(buf, opts) {
@@ -402,14 +412,23 @@
         }
         loadedModel = WHISPER_MODEL;
       }
+      // 30 s windows that overlap by 2 s, so a word on a boundary is heard whole by one window.
+      // Each window owns the span between the midpoints of its overlaps; segments outside it are dropped.
       const CH = SAMPLE_RATE * CHUNK_SECONDS;
+      const OV = SAMPLE_RATE * 2;
+      const STEP = CH - OV;
       const segs = [];
-      for (let off = 0; off < pcm.length; off += CH) {
+      for (let off = 0; off < pcm.length; off += STEP) {
         throwIfAborted(sig);
-        const slice = pcm.slice(off, Math.min(pcm.length, off + CH));  // copy, so the buffer can be transferred
+        const end = Math.min(pcm.length, off + CH);
+        const last = end >= pcm.length;
+        const slice = pcm.slice(off, end);  // copy, so the buffer can be transferred
         const r = await call({ type: 'chunk', pcm: slice, offset: off / SAMPLE_RATE, multilingual, language: multilingual ? undefined : 'en' }, [slice.buffer]);
-        for (const s of r.segs || []) segs.push(s);
-        if (opts.onProgress) opts.onProgress(Math.min(1, (off + CH) / pcm.length));
+        const ownFrom = off === 0 ? -Infinity : off / SAMPLE_RATE + 1;
+        const ownTo = last ? Infinity : end / SAMPLE_RATE - 1;
+        for (const s of r.segs || []) if (s.t >= ownFrom && s.t < ownTo) segs.push(s);
+        if (opts.onProgress) opts.onProgress(Math.min(1, end / pcm.length));
+        if (last) break;
       }
       return cleanSegments(segs);
     } finally {
@@ -462,7 +481,7 @@
       if (Math.max(opts.duration || 0, track.duration || 0) > MAX_AI_SECONDS) { say('Track too long for AI transcription'); return none(); }
       const key = 'ai|' + norm(track.name) + '|' + (track.size || 0);
       const c = await cache.get(key);
-      if (c && (c.found || Date.now() - c.ts < MISS_TTL)) return c.found ? ok('synced', c.lines, 'ai') : none();
+      if (c && (c.found || Date.now() - c.ts < AI_MISS_TTL)) return c.found ? ok('synced', c.lines, 'ai') : none();
       say('Transcribing locally…');
       let lines;
       try {
