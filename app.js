@@ -1049,6 +1049,7 @@ const store=(function(){
       const v=db?await getReq('blobs',id):mem.blobs.get(id);
       return (typeof Blob!=='undefined'&&v instanceof Blob)?v.arrayBuffer():v;
     },
+    async raw(id){ return db?getReq('blobs',id):mem.blobs.get(id); },   // the stored Blob/ArrayBuffer itself (no copy)
     async handle(id){ return db?getReq('handles',id):mem.handles.get(id); },
     async cover(id){ return db?getReq('covers',id):mem.covers.get(id); },
     async del(id){
@@ -1631,10 +1632,30 @@ const folderOfRel=rel=>{ const p=String(rel||'').replace(/\\/g,'/').split('/').f
     e.target.value='';
     if(!all.length) return;
     if(files.length) await addFiles(files,{exact:lrcExact,stem:lrcStem});
-    else if(lrcStem.size) toast('Add the matching MP3 together with its .lrc file',3800);
+    else if(lrcStem.size){
+      const n=await attachLrc({exact:lrcExact,stem:lrcStem});
+      toast(n?('Lyrics added to '+n+' song'+(n>1?'s':'')):'No song in your library matches that .lrc file. Add the MP3 with it.',3800);
+    }
     else toast('No audio files found in that selection',3000);
   };
 });
+// A .lrc picked later (alone, or with MP3s that are already in the library) is attached to the matching songs.
+async function attachLrc(maps){
+  let n=0;
+  for(const t of lib){
+    if(isStreamTrack(t)) continue;
+    const st=stemOf(t.name), lf=maps.exact.get((t.folder||'')+'|'+st)||maps.stem.get(st);
+    if(!lf) continue;
+    let text;
+    try{ text=((lf.text?await lf.text():await (await lf.getFile()).text())||'').slice(0,200000); }catch(e){ continue; }
+    if(!text||text===t.lrc) continue;
+    t.lrc=text;
+    try{ await store.putTrack(t); }catch(e){}
+    n++;
+    if(t.id===curId) lyrReload();
+  }
+  return n;
+}
 async function addFiles(files,lrcMaps){
   if(busyAdding){ toast('Still adding songs…'); return; }
   busyAdding=true;
@@ -1665,10 +1686,13 @@ async function addFiles(files,lrcMaps){
     }
   }
   busyAdding=false;
+  let lrcN=0;
+  if(lrcMaps&&lrcMaps.exact&&lrcMaps.stem.size) lrcN=await attachLrc(lrcMaps);   // songs that were already in the library
   syncQueue(); renderList(); updateStorage();
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   let msg=added.length?('Added '+added.length+' song'+(added.length>1?'s':'')):'';
   if(skipped) msg+=(msg?' · ':'')+skipped+' already in library';
+  if(lrcN) msg+=(msg?' · ':'')+'lyrics added to '+lrcN;
   if(failed) msg+=(msg?' · ':'')+failed+' could not be saved';
   if(full) msg='Storage is full. Remove some songs and try again.'+(added.length?' ('+added.length+' added)':'');
   if(!store.persistent&&added.length) msg+=(msg?' · ':'')+'Not saved on this device';
@@ -1723,9 +1747,11 @@ if(typeof window.showDirectoryPicker==='function'){
       }catch(e){ failed++; }
     }
     busyAdding=false;
+    const lrcN=lrcStem.size?await attachLrc({exact:lrcExact,stem:lrcStem}):0;
     syncQueue(); renderList(); updateStorage();
     let msg=added.length?('Linked '+added.length+' song'+(added.length>1?'s':'')+' (0 MB copied)'):'';
     if(skipped) msg+=(msg?' · ':'')+skipped+' already in library';
+    if(lrcN) msg+=(msg?' · ':'')+'lyrics added to '+lrcN;
     if(failed) msg+=(msg?' · ':'')+failed+' skipped';
     if(msg) toast(msg,3800);
     if(added.length&&libTab!=='folders') setLibTab('folders');
@@ -1812,7 +1838,8 @@ function primeLast(t,pos){
   $('#cur').textContent=fmtTime(pos); $('#dur').textContent='0:00';
   setMediaSession(t);
   store.cover(t.id).then(c=>{ if(curId===t.id) setCover(c); }).catch(()=>{});
-  lyrRequest(t,null);   // otherwise the lyrics view stays blank after a reload until the song is played
+  // otherwise the lyrics view stays blank after a reload until the song is played
+  lyrBuffer(t).catch(()=>null).then(b=>{ if(curId===t.id&&srcId!==t.id) lyrRequest(t,b); });
 }
 function startPlayback(){
   kick();
@@ -2105,9 +2132,9 @@ function markSettingsSeen(){
 }
 
 /* ----- lyrics view ----- */
-const lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
-const lyr={open:false,id:0,ac:null,req:null,pend:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
-function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; }
+const lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
+const lyr={open:false,id:0,ac:null,req:null,pend:null,retry:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
+function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; }
 function lyrSetLines(lines,synced){
   lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
   // lines with the same timestamp form one block (e.g. original + translation); the first line of the block is the sync target
@@ -2155,8 +2182,8 @@ function lyrTick(force){
 // A new track always starts from a clean view: no stale lines, no "scrolled away" state from the previous song.
 // The lookup itself only runs while the lyrics view is open (lyrEnsure), so a closed view makes no network requests.
 function lyrRequest(t,buf){
-  lyrCancel(); lyrSetLines([],false); lyr.cur=t; lyr.pend=null;
-  lyr.manual=false; lyrSync.hidden=true;
+  lyrCancel(); lyrSetLines([],false); lyr.cur=t; lyr.pend=null; lyr.retry=null;
+  lyr.manual=false; lyrSync.hidden=true; lyrRetry.hidden=true;
   if(!lyrCfg.on){ lyrShow(''); return; }
   if(!t){ lyrShow('No track loaded'); return; }
   lyr.pend={t,buf};
@@ -2193,7 +2220,15 @@ async function runLyrics(r,dur){
   if(id!==lyr.id) return;
   lyr.ac=null; lyr.pend=null;
   if(res&&res.lines&&res.lines.length){ lyrSetLines(res.lines,res.kind==='synced'); lyrShow(''); lyrTick(true); }
-  else { lyrSetLines([],false); lyrShow('Lyrics not available'); }
+  else {
+    lyrSetLines([],false); lyrShow('Lyrics not available');
+    // A failed lookup may only have been a network problem, so offer a retry (also done when the view is reopened).
+    lyr.retry={t:r.t,buf:r.buf}; lyrRetry.hidden=false;
+  }
+}
+function lyrRetryNow(){
+  const r=lyr.retry; if(!r||curId!==r.t.id) return;
+  lyrRequest(r.t,r.buf);
 }
 function syncLyrUI(){
   const sw=(el,on)=>{ el.setAttribute('aria-checked',on?'true':'false'); el.querySelector('.switch').classList.toggle('on',on); };
@@ -2210,12 +2245,33 @@ function setLyricsOn(on){
   if(!lyrCfg.on){ lyrCancel(); lyr.pend=null; lyrSetLines([],false); lyrShow(''); }
   syncLyrUI();
   if(lyrCfg.on&&curId!=null){
-    const t=byId(curId);
-    if(t){
-      if(isStreamTrack(t)) lyrRequest(t,null);
-      else store.blob(t.id).then(b=>{ if(curId===t.id) lyrRequest(t,b); }).catch(()=>{});
-    }
+    lyrReload();
   }
+}
+// Reads what the lookup needs from the file: just the ID3 tag area, or the whole file when AI transcription is on.
+// Works for stored and linked files; a linked folder whose permission has lapsed is skipped (no prompt without a tap).
+async function lyrBuffer(t){
+  if(isStreamTrack(t)) return null;
+  let v;
+  if(t.zeroCopy){
+    const fh=await store.handle(t.id);
+    if(!fh) return null;
+    if(fh.queryPermission&&await fh.queryPermission({mode:'read'})!=='granted') return null;
+    v=await fh.getFile();
+  } else v=await store.raw(t.id);
+  if(!v) return null;
+  const isBlob=typeof Blob!=='undefined'&&v instanceof Blob;
+  const read=(a,b)=>isBlob?v.slice(a,b).arrayBuffer():Promise.resolve(v.slice(a,b));
+  if(lyrCfg.ai) return read(0,undefined);
+  const h=new Uint8Array(await read(0,10));
+  if(h[0]!==0x49||h[1]!==0x44||h[2]!==0x33) return h.buffer;   // no ID3v2 tag: nothing to parse
+  const size=10+(((h[6]&127)<<21)|((h[7]&127)<<14)|((h[8]&127)<<7)|(h[9]&127))+((h[5]&16)?10:0);
+  return read(0,Math.min(size,32*1024*1024));
+}
+function lyrReload(){
+  const t=curId!=null?byId(curId):null;
+  if(!t) return;
+  lyrBuffer(t).catch(()=>null).then(b=>{ if(curId===t.id) lyrRequest(t,b); });
 }
 const lyrSync=$('#lyrSync');
 lyrBtn.onclick=()=>{
@@ -2224,11 +2280,17 @@ lyrBtn.onclick=()=>{
   lyr.manual=false;
   if(!lyr.open&&(lyr.ac||lyr.req)) lyrCancel();   // closing stops a lookup in progress; opening again restarts it (lyr.pend survives)
   syncLyrUI(); lyrEnsure(); if(lyr.open) lyrTick(true);
+  if(lyr.open&&lyr.retry) lyrRetryNow();   // reopening is the natural moment to try again after being offline
 };
+lyrRetry.onclick=lyrRetryNow;
 ['wheel','touchmove'].forEach(ev=>lyrScroll.addEventListener(ev,()=>{ if(!lyr.synced) return; lyr.manual=true; lyrSync.hidden=false; },{passive:true}));
 lyrSync.onclick=()=>{ lyr.manual=false; lyrSync.hidden=true; lyrTick(true); };
 $('#lyrTog').onclick=()=>setLyricsOn(!lyrCfg.on);
-$('#lyrAi').onclick=()=>{ lyrCfg.ai=!lyrCfg.ai; ls.set('eqp-lyrics-ai',lyrCfg.ai); syncLyrUI(); };
+$('#lyrAi').onclick=()=>{
+  lyrCfg.ai=!lyrCfg.ai; ls.set('eqp-lyrics-ai',lyrCfg.ai); syncLyrUI();
+  // AI is the last fallback: if this song has no lyrics yet, switching it on should try again now.
+  if(lyrCfg.ai&&lyrCfg.on&&!lyr.lines.length) lyrReload();
+};
 lyrInner.addEventListener('click',e=>{
   const d=e.target.closest('.lyl');
   if(!d||!lyr.synced||d.dataset.i==null) return;
