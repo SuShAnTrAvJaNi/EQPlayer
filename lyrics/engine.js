@@ -236,7 +236,11 @@
     const usable = (list || []).filter((r) => r && (r.syncedLyrics || r.plainLyrics) && !r.instrumental);
     // Unknown duration: only trust an unambiguous single candidate, never guess between several recordings.
     const pool = dur > 0 ? usable.filter((r) => Math.abs((r.duration || 0) - dur) <= 3) : (usable.length === 1 ? usable : []);
-    return pool.find((r) => r.syncedLyrics) || pool[0] || null;
+    // several recordings of one song (studio, live, remaster) differ by a few seconds: take the closest length, because a
+    // lyric file timed for a longer/shorter version is early or late throughout
+    const closest = (a) => a.slice().sort((x, y) => Math.abs((x.duration || 0) - dur) - Math.abs((y.duration || 0) - dur))[0];
+    const synced = pool.filter((r) => r.syncedLyrics);
+    return (dur > 0 ? closest(synced.length ? synced : pool) : (synced[0] || pool[0])) || null;
   }
 
   async function lookupLrclib(meta, sig) {

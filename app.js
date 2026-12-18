@@ -2132,11 +2132,24 @@ function markSettingsSeen(){
 }
 
 /* ----- lyrics view ----- */
-const lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
+const lyrAdj=$('#lyrAdj'), lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
 const lyr={open:false,id:0,ac:null,req:null,pend:null,retry:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
-function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; }
+function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; lyrAdjUI(); }
+function lyrAdjUI(){
+  const on=lyr.open&&lyr.synced&&lyr.lines.length>0&&lyrMsg.hidden;
+  lyrAdj.hidden=!on;
+  const v=(lyr.cur&&lyr.cur.lrcShift)||0;
+  $('#lyrShiftVal').textContent=(v>0?'+':'')+v+'s';
+}
+function lyrShift(delta){
+  const t=lyr.cur; if(!t) return;
+  const v=delta===0?0:Math.max(-10,Math.min(10,Math.round(((t.lrcShift||0)+delta)*100)/100));
+  if(v) t.lrcShift=v; else delete t.lrcShift;
+  store.putTrack(t).catch(()=>{});
+  lyrAdjUI(); lyrTick(true);
+}
 function lyrSetLines(lines,synced){
-  lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
+  lyr.lines=lines; lyr.synced=synced; lyr.idx=-1; lyrAdjUI();
   // lines with the same timestamp form one block (e.g. original + translation); the first line of the block is the sync target
   lyr.grp=lines.map((l,i)=>(synced&&i>0&&lines[i-1].t===l.t)?null:i);
   for(let i=0;i<lines.length;i++) if(lyr.grp[i]===null) lyr.grp[i]=lyr.grp[i-1];
@@ -2167,9 +2180,16 @@ function lyrCenter(el,smooth){
   lyrScroll.scrollTo({top:Math.max(0,top),behavior:smooth?'smooth':'auto'});
 }
 // Highlights the active line. Runs from the frame loop while playing, so it costs one binary search per frame.
+// The time that is being HEARD, in the lyrics' own timeline: the audio clock runs ahead of the speakers by the output
+// latency (large on Bluetooth), and the per-song Earlier/Later correction fixes recordings whose timing differs.
+function lyrClock(){
+  let t=nowTime();
+  if(!curIsStream()){ const ol=ac.outputLatency; if(ol>0&&ol<1) t-=ol; }
+  return t-((lyr.cur&&lyr.cur.lrcShift)||0);
+}
 function lyrTick(force){
   if(!lyr.synced||!lyr.lines.length||(!lyr.open&&!force)) return;
-  const t=nowTime();
+  const t=lyrClock();
   let lo=0,hi=lyr.lines.length-1,ans=-1;
   while(lo<=hi){ const m=(lo+hi)>>1; if(lyr.lines[m].t<=t){ ans=m; lo=m+1; } else hi=m-1; }
   if(ans>=0) ans=lyr.grp[ans];   // highlight the original line of a same-time block, not the translation after it
@@ -2236,7 +2256,7 @@ function syncLyrUI(){
   if(!lyrCfg.on) lyr.open=false;
   lyrBtn.classList.toggle('on',lyr.open); lyrBtn.setAttribute('aria-pressed',lyr.open?'true':'false');
   if(!lyr.open) lyrSync.hidden=true;
-  lyrWrap.hidden=!lyr.open;
+  lyrWrap.hidden=!lyr.open; lyrAdjUI();
   stage.classList.toggle('lyr-on',lyr.open);
   if(lyr.open&&curId==null) lyrShow('No track loaded');   // otherwise the lyrics card is a blank void
 }
@@ -2266,7 +2286,9 @@ async function lyrBuffer(t){
   const h=new Uint8Array(await read(0,10));
   if(h[0]!==0x49||h[1]!==0x44||h[2]!==0x33) return h.buffer;   // no ID3v2 tag: nothing to parse
   const size=10+(((h[6]&127)<<21)|((h[7]&127)<<14)|((h[8]&127)<<7)|(h[9]&127))+((h[5]&16)?10:0);
-  return read(0,Math.min(size,32*1024*1024));
+  // SYLT stamps in MPEG frames are converted with the sample rate of the first audio frame, which sits right AFTER the
+  // tag. Without those bytes the parser guesses 44.1 kHz and every line drifts later and later (8% off at 48 kHz).
+  return read(0,Math.min(size+65600,32*1024*1024));
 }
 function lyrReload(){
   const t=curId!=null?byId(curId):null;
@@ -2283,6 +2305,9 @@ lyrBtn.onclick=()=>{
   if(lyr.open&&lyr.retry) lyrRetryNow();   // reopening is the natural moment to try again after being offline
 };
 lyrRetry.onclick=lyrRetryNow;
+$('#lyrEarlier').onclick=()=>lyrShift(-0.25);
+$('#lyrLater').onclick=()=>lyrShift(0.25);
+$('#lyrShiftVal').onclick=()=>lyrShift(0);
 ['wheel','touchmove'].forEach(ev=>lyrScroll.addEventListener(ev,()=>{ if(!lyr.synced) return; lyr.manual=true; lyrSync.hidden=false; },{passive:true}));
 lyrSync.onclick=()=>{ lyr.manual=false; lyrSync.hidden=true; lyrTick(true); };
 $('#lyrTog').onclick=()=>setLyricsOn(!lyrCfg.on);

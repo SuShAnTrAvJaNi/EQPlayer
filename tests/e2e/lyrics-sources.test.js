@@ -34,7 +34,38 @@ const openLyrics = (p) => p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyr
       await new Promise(r=>setTimeout(r,1500));
       return {headBytes:head.byteLength,total:big.length,lines:lyr.lines.map(l=>l.text)};})()`);
     assert.deepStrictEqual(r.lines, ['embedded words']);
-    assert.ok(r.headBytes < 100, 'read ' + r.headBytes + ' of ' + r.total + ' bytes');
+    assert.ok(r.headBytes < 70000, 'read ' + r.headBytes + ' of ' + r.total + ' bytes');
+  });
+
+  await t.test('frame-timed (SYLT format 1) lyrics of a linked 48 kHz file keep their real time', async () => {
+    const p = await h.page();
+    const r = await p.ev(`(async()=>{
+      const body=[0,101,110,103,1,1,0, ...new TextEncoder().encode('late line'),0, 0,0,3,232], n=body.length;   // frame 1000 = 24.00 s at 48 kHz
+      const tag=new Uint8Array(20+n); tag.set([73,68,51,3,0,0,0,0,0,10+n,83,89,76,84,0,0,0,n,0,0]); tag.set(body,20);
+      const big=new Uint8Array(tag.length+400000); big.set(tag); for(let i=tag.length;i<big.length;i+=417) big.set([255,251,148,0],i);
+      const d=await navigator.storage.getDirectory(), fh=await d.getFileHandle('f.mp3',{create:true}), w=await fh.createWritable(); await w.write(big); await w.close();
+      const rec={source:'local',zeroCopy:true,name:'f.mp3',title:'',size:big.length};
+      rec.id=await store.addHandle(rec,fh,null); lib.push(rec); curId=rec.id;
+      setLyricsOn(true); lyr.open=true; syncLyrUI(); lyrEnsure();
+      await new Promise(r=>setTimeout(r,1500));
+      return lyr.lines.map(l=>[l.text,l.t]);})()`);
+    assert.strictEqual(r[0][0], 'late line');
+    assert.ok(Math.abs(r[0][1] - 24) < 0.01, 'line is at ' + r[0][1] + ' s instead of 24 s (wrong sample rate)');
+  });
+
+  await t.test('the Earlier/Later buttons shift lyrics for that song and are remembered', async () => {
+    const p = await h.page();
+    await p.add([tone('a.mp3'), lrc('a.lrc', 'A')]);
+    await p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyrUI();lyrRequest(lib[0],null);lyrEnsure()'); await h.W(800);
+    assert.ok(await p.locator('#lyrAdj').isVisible(), 'timing control not shown');
+    await p.locator('#lyrLater').click(); await p.locator('#lyrLater').click();
+    assert.strictEqual(await p.ev('lib[0].lrcShift'), 0.5);
+    assert.match(await p.locator('#lyrShiftVal').textContent(), /\+0\.5s/);
+    await h.W(400);
+    await p.reload(); await h.W(1500);
+    assert.strictEqual(await p.ev('lib[0].lrcShift'), 0.5, 'not saved');
+    await p.ev('lyrShift(0)');
+    assert.strictEqual(await p.ev('lib[0].lrcShift'), undefined);
   });
 
   await t.test('after a failed (offline) lookup, Try again and reopening both retry', async () => {

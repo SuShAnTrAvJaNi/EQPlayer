@@ -104,7 +104,12 @@ const uslt = [0, ...ascii('eng'), 0, ...ascii('Plain line one\nline two')];
   ];
   assert.strictEqual(E.pickBest(list, 200).syncedLyrics, '[00:01.00]right');
   assert.strictEqual(E.pickBest([list[0]], 200), null, 'no near-duration match must not return another recording');
-  assert.strictEqual(E.pickBest([list[0]], 0).syncedLyrics, '[00:01.00]wrong length', 'unknown duration accepts first usable');
+  {
+  const three = [{ duration: 202, syncedLyrics: 'a' }, { duration: 200.5, syncedLyrics: 'b' }, { duration: 198, syncedLyrics: 'c' }];
+  assert.strictEqual(E.pickBest(three, 200).syncedLyrics, 'b', 'closest duration wins, not the first within tolerance');
+  assert.strictEqual(E.pickBest([{ duration: 200, plainLyrics: 'p' }, { duration: 201, syncedLyrics: 's' }], 200).syncedLyrics, 's', 'synced still preferred');
+}
+assert.strictEqual(E.pickBest([list[0]], 0).syncedLyrics, '[00:01.00]wrong length', 'unknown duration accepts first usable');
   console.log('ok  LRCLIB result picking');
 }
 
