@@ -4,8 +4,8 @@
   "private": true,
   "description": "A parametric EQ music player that runs in the browser as a Progressive Web App.",
   "scripts": {
-    "build": "node --check app.js && node --check config.js && node --check dsp/helpers.js && node --check sw.js && node --check lyrics/engine.js && node --check lyrics/worker.js && node --check streaming/providers.js && node --check tests/engine.test.js && node --check tests/e2e/harness.js && node --check tests/e2e/smoke.test.js && node --check tests/e2e/sw.test.js && node --check tests/e2e/lyrics-panel.test.js",
-    "lint": "node --check app.js && node --check config.js && node --check dsp/helpers.js && node --check sw.js && node --check lyrics/engine.js && node --check lyrics/worker.js && node --check streaming/providers.js && node --check tests/engine.test.js && node --check tests/e2e/harness.js && node --check tests/e2e/smoke.test.js && node --check tests/e2e/sw.test.js && node --check tests/e2e/lyrics-panel.test.js",
+    "build": "node --check app.js && node --check config.js && node --check dsp/helpers.js && node --check sw.js && node --check lyrics/engine.js && node --check lyrics/worker.js && node --check streaming/providers.js && node --check tests/engine.test.js && node --check tests/e2e/harness.js && node --check tests/e2e/smoke.test.js && node --check tests/e2e/sw.test.js && node --check tests/e2e/lyrics-panel.test.js && node --check tests/e2e/lyrics-parse.test.js",
+    "lint": "node --check app.js && node --check config.js && node --check dsp/helpers.js && node --check sw.js && node --check lyrics/engine.js && node --check lyrics/worker.js && node --check streaming/providers.js && node --check tests/engine.test.js && node --check tests/e2e/harness.js && node --check tests/e2e/smoke.test.js && node --check tests/e2e/sw.test.js && node --check tests/e2e/lyrics-panel.test.js && node --check tests/e2e/lyrics-parse.test.js",
     "test": "node tests/engine.test.js",
     "test:e2e": "for f in tests/e2e/*.test.js; do node \"$f\" || exit 1; done"
   },

@@ -32,7 +32,8 @@
   /* ---------- LRC (synced) and plain text ---------- */
   function parseLrc(text) {
     const src = String(text || '');
-    const off = src.match(/\[offset:\s*([+-]?\d+)\s*\]/i);
+    // [offset:+N] means the lyrics should appear N ms EARLIER (the LRC convention used by most players), so it is subtracted.
+    const off = src.match(/^\s*\[offset:\s*([+-]?\d+)\s*\]/im);
     const shift = off ? (+off[1]) / 1000 : 0;
     const out = [];
     for (const raw of src.split(/\r\n|\n|\r/)) {
@@ -45,8 +46,9 @@
         last = re.lastIndex;
       }
       if (!stamps.length) continue;                       // metadata lines like [ti:...] are skipped
-      const txt = raw.slice(last).trim();
-      for (const t of stamps) out.push({ t: Math.max(0, t + shift), text: txt });
+      // Enhanced LRC carries per-word stamps like <00:12.60>; the view shows whole lines, so drop them.
+      const txt = raw.slice(last).replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').replace(/\s+/g, ' ').trim();
+      for (const t of stamps) out.push({ t: Math.max(0, t - shift), text: txt });
     }
     return out.sort((a, b) => a.t - b.t);
   }
@@ -100,7 +102,15 @@
   }
 
   // Merge syllable/word entries into lines. A newline inside an entry's text ends the current line.
+  // Some taggers instead store one whole line per entry with no newlines at all; merging those would produce one giant
+  // line. When nothing contains a newline and entries are typically 3+ words long, each entry is treated as a line.
   function sylToLines(entries) {
+    if (entries.length > 1 && !entries.some((e) => /[\r\n]/.test(e.text))) {
+      const words = entries.map((e) => e.text.trim().split(/\s+/).filter(Boolean).length).sort((a, b) => a - b);
+      if (words[words.length >> 1] >= 3) {
+        return entries.map((e) => ({ t: e.t, text: e.text.replace(/\s+/g, ' ').trim() })).filter((l) => l.text);
+      }
+    }
     const lines = [];
     let t0 = null, buf = '';
     const flush = () => {
@@ -321,17 +331,32 @@
 
   /* ---------- Tier 3: Whisper in a dedicated worker ---------- */
   // Speech models hallucinate filler on music. Drop the usual phantom lines.
-  const JUNK = /^(\[?(music|applause|silence|laughter|instrumental)\]?|\.+|♪+|thank(s| you)( for watching)?[.!]*|you|subtitles? by .*)$/i;
+  const JUNK = /^(\[?(music|applause|silence|laughter|instrumental)\]?|\.+|♪+|thank(s| you)( for watching)?[.!]*|subtitles? by .*)$/i;
+  const MAX_REPEATS = 3;       // a chorus may repeat a line a few times; a longer run is a Whisper repetition loop
+  const YOU_NEIGHBOUR_S = 5;   // a lone "you" is usually a hallucination over silence, but a real sung "you" has neighbours
   function cleanSegments(segs) {
-    const out = [];
-    let prev = '';
+    const all = [];
     for (const s of segs || []) {
       const txt = String(s.text || '').trim();
-      if (!txt || JUNK.test(txt) || txt === prev) continue;
-      prev = txt;
-      out.push({ t: Math.max(0, Number(s.t) || 0), text: txt });
+      if (!txt || JUNK.test(txt)) continue;
+      all.push({ t: Math.max(0, Number(s.t) || 0), text: txt });
     }
-    return out.sort((a, b) => a.t - b.t);
+    all.sort((a, b) => a.t - b.t);
+    const out = [];
+    let run = 0;
+    for (let i = 0; i < all.length; i++) {
+      const cur = all[i], prev = out[out.length - 1];
+      if (/^you[.!]*$/i.test(cur.text)) {
+        const near = (x) => x && !/^you[.!]*$/i.test(x.text) && Math.abs(x.t - cur.t) <= YOU_NEIGHBOUR_S;
+        if (!near(all[i - 1]) && !near(all[i + 1])) continue;
+      }
+      if (prev && prev.text === cur.text) {
+        if (cur.t - prev.t < 1) continue;          // the same line twice at the same moment
+        if (++run >= MAX_REPEATS) continue;        // endless repetition
+      } else run = 0;
+      out.push(cur);
+    }
+    return out;
   }
 
   let worker = null, seq = 0, loadedModel = '';

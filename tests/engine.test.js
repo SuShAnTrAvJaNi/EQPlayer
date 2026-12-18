@@ -12,11 +12,24 @@ const E = window.LyricsEngine;
 {
   const lrc = '[ti:Test]\n[offset:500]\n[00:01.00]Hello\n[00:03.50][00:09.25]Chorus line\n[bad line]\n';
   const p = E.parseLrc(lrc);
-  assert.deepStrictEqual(p.map((x) => +x.t.toFixed(2)), [1.5, 4.0, 9.75]);
+  // [offset:500] = lyrics appear 0.5 s earlier
+  assert.deepStrictEqual(p.map((x) => +x.t.toFixed(2)), [0.5, 3.0, 8.75]);
   assert.strictEqual(p[0].text, 'Hello');
   assert.strictEqual(p[1].text, 'Chorus line');
   assert.strictEqual(p[2].text, 'Chorus line');
   console.log('ok  LRC timestamps, offset tag, multi-stamp lines');
+}
+{
+  assert.strictEqual(E.parseLrc('[offset:+2000]\n[00:10.00]x')[0].t, 8, 'positive offset shows lines earlier');
+  assert.strictEqual(E.parseLrc('[offset:-2000]\n[00:10.00]x')[0].t, 12, 'negative offset shows lines later');
+  assert.strictEqual(E.parseLrc('[offset:+5000]\n[00:02.00]x')[0].t, 0, 'never before 0');
+  assert.strictEqual(E.parseLrc('[00:10.00]say [offset:+2000] here')[0].t, 10, 'offset text inside a lyric is not a tag');
+  console.log('ok  LRC offset direction');
+}
+{
+  const p = E.parseLrc('[00:12.00]<00:12.00>Hello <00:12.60>darkness <00:13.20>my friend\n[00:20.00]plain line');
+  assert.deepStrictEqual(p, [{ t: 12, text: 'Hello darkness my friend' }, { t: 20, text: 'plain line' }]);
+  console.log('ok  enhanced LRC word stamps are stripped');
 }
 
 // ---------- ID3 builders ----------
@@ -74,6 +87,13 @@ const uslt = [0, ...ascii('eng'), 0, ...ascii('Plain line one\nline two')];
   assert.deepStrictEqual(lines, [{ t: 5, text: 'ab' }, { t: 6, text: 'c' }]);
   console.log('ok  sylToLines breaks on newline');
 }
+{
+  const lines = E.sylToLines([{ t: 1, text: 'First line of the song' }, { t: 5, text: 'Second line here' }, { t: 9, text: 'Third line' }]);
+  assert.deepStrictEqual(lines, [{ t: 1, text: 'First line of the song' }, { t: 5, text: 'Second line here' }, { t: 9, text: 'Third line' }]);
+  // word-by-word entries without newlines still merge into one line
+  assert.deepStrictEqual(E.sylToLines([{ t: 1, text: 'Hel' }, { t: 1.2, text: 'lo ' }, { t: 1.5, text: 'world' }]), [{ t: 1, text: 'Hello world' }]);
+  console.log('ok  sylToLines keeps one-line-per-entry tags as separate lines');
+}
 
 // ---------- LRCLIB pick: duration must match, synced preferred ----------
 {
@@ -94,8 +114,37 @@ const uslt = [0, ...ascii('eng'), 0, ...ascii('Plain line one\nline two')];
     { t: 3, text: ' Hi there ' }, { t: 4, text: '[Music]' }, { t: 5, text: 'Hi there' },
     { t: 1, text: 'Thank you.' }, { t: 2, text: '' }, { t: 6, text: 'Real line' }
   ]);
-  assert.deepStrictEqual(segs, [{ t: 3, text: 'Hi there' }, { t: 6, text: 'Real line' }]);
+  // junk is removed; a line sung again 2 s later is a real repeat and is kept
+  assert.deepStrictEqual(segs, [{ t: 3, text: 'Hi there' }, { t: 5, text: 'Hi there' }, { t: 6, text: 'Real line' }]);
   console.log('ok  transcription hallucination filter');
+}
+{
+  const chorus = E.cleanSegments([{ t: 1, text: 'Let it go' }, { t: 5, text: 'Let it go' }, { t: 9, text: 'Let it go' }]);
+  assert.strictEqual(chorus.length, 3, 'a chorus repeated three times is kept');
+  const loop = E.cleanSegments(Array.from({ length: 12 }, (_, i) => ({ t: 10 + i * 2, text: 'La la la' })));
+  assert.strictEqual(loop.length, 3, 'a repetition loop is cut to 3');
+  const same = E.cleanSegments([{ t: 4, text: 'Hello' }, { t: 4.3, text: 'Hello' }]);
+  assert.strictEqual(same.length, 1, 'duplicate at the same moment is dropped');
+  console.log('ok  repeated lines: chorus kept, loops cut');
+}
+{
+  const kept = E.cleanSegments([{ t: 1, text: 'I need' }, { t: 2, text: 'you' }, { t: 3, text: 'tonight' }]);
+  assert.deepStrictEqual(kept.map((x) => x.text), ['I need', 'you', 'tonight'], 'a sung "you" between words survives');
+  const dropped = E.cleanSegments([{ t: 1, text: 'you' }, { t: 40, text: 'Real line' }, { t: 90, text: 'you' }]);
+  assert.deepStrictEqual(dropped.map((x) => x.text), ['Real line'], 'an isolated "you" is a hallucination');
+  console.log('ok  lone "you" filter only drops isolated ones');
+}
+
+// ---------- Whisper worker: chunk -> segment mapping ----------
+{
+  const ctx = { self: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'lyrics', 'worker.js'), 'utf8'), ctx);
+  const m = (c, o) => JSON.parse(JSON.stringify(ctx.mapChunks(c, o)));   // plain objects: the worker ran in another vm realm
+  assert.deepStrictEqual(m([{ timestamp: [0, 2], text: 'a' }, { timestamp: [2.5, 4], text: 'b' }], 30), [{ t: 30, text: 'a' }, { t: 32.5, text: 'b' }]);
+  assert.deepStrictEqual(m([{ timestamp: [0, 2], text: 'a' }, { timestamp: [null, 5], text: 'b' }], 30).map((x) => x.t), [30, 32], 'null start continues from the previous end');
+  assert.deepStrictEqual(m([{ timestamp: [null, null], text: 'x' }], 30), [], 'no usable time: skipped, not pinned to the window start');
+  assert.deepStrictEqual(m([{ text: 'x' }], 0), []);
+  console.log('ok  worker chunk timestamps');
 }
 
 // ---------- Parametric EQ Helpers, ReplayGain & USB Folder Tree ----------

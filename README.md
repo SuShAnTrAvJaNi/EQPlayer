@@ -18,7 +18,8 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `streaming/providers.js` | Spotify (PKCE, Web Playback SDK) and Apple Music (MusicKit JS) |
 | `sw.js` | Service worker: offline cache, update prompt |
 | `manifest.json`, `icon-*.png` | Home Screen install |
-| `tests/engine.test.js` | Unit tests for the lyrics parsers and matcher |
+| `tests/engine.test.js` | Node unit tests: lyrics parsers and matcher, AutoEQ and preset import, ReplayGain, folder navigation |
+| `tests/e2e/` | Browser regression tests (Playwright + Chrome) with a small harness |
 
 ## Run it
 
@@ -51,9 +52,11 @@ Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup
 
 ## Tests
 
-    node tests/engine.test.js
+    npm test          # fast Node unit tests (no dependencies)
+    npm install       # once, for the browser tests
+    npm run test:e2e  # browser regression tests; needs Chrome (set CHROME_PATH if it is not in a standard place)
 
-These cover the lyrics parsers and matcher. The UI was also checked with Playwright in headless Chrome: play and pause, the EQ sheet, Settings, folder import and the preamp display. Spotify and Apple playback, LRCLIB network calls and Whisper speed need a real device and account.
+The e2e tests run the real app in headless Chrome with generated audio files and a stubbed LRCLIB; they cover the service worker caches and the lyrics view. Spotify and Apple playback, real LRCLIB calls and Whisper speed need a real device and account.
 
 ## Notes
 

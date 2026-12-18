@@ -7,6 +7,21 @@
  */
 let pipe = null;
 
+// Whisper can return a chunk without a start time (null). Mapping that to 0 would pin the line to the start of the
+// 30 s window, so use the previous chunk's end instead, and skip the chunk if there is nothing to go on.
+function mapChunks(chunks, offset) {
+  const segs = [];
+  let prevEnd = null;
+  for (const c of chunks || []) {
+    const ts = c.timestamp || [];
+    const start = Number.isFinite(ts[0]) ? ts[0] : prevEnd;
+    if (start == null) continue;
+    prevEnd = Number.isFinite(ts[1]) ? ts[1] : start;
+    segs.push({ t: offset + start, text: c.text || '' });
+  }
+  return segs;
+}
+
 self.onmessage = async (e) => {
   const m = e.data;
   try {
@@ -31,10 +46,7 @@ self.onmessage = async (e) => {
       const opts = { return_timestamps: true };
       if (m.multilingual) { if (m.language) opts.language = m.language; opts.task = 'transcribe'; }   // no language: Whisper auto-detects
       const out = await pipe(m.pcm, opts);
-      const segs = (out.chunks || []).map((c) => ({
-        t: m.offset + (c.timestamp && c.timestamp[0] ? c.timestamp[0] : 0),
-        text: c.text || ''
-      }));
+      const segs = mapChunks(out.chunks, m.offset);
       self.postMessage({ type: 'segments', id: m.id, segs });
     }
   } catch (err) {
