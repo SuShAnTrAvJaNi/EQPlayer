@@ -1812,6 +1812,7 @@ function primeLast(t,pos){
   $('#cur').textContent=fmtTime(pos); $('#dur').textContent='0:00';
   setMediaSession(t);
   store.cover(t.id).then(c=>{ if(curId===t.id) setCover(c); }).catch(()=>{});
+  lyrRequest(t,null);   // otherwise the lyrics view stays blank after a reload until the song is played
 }
 function startPlayback(){
   kick();
@@ -2105,7 +2106,7 @@ function markSettingsSeen(){
 
 /* ----- lyrics view ----- */
 const lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
-const lyr={open:false,id:0,ac:null,req:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
+const lyr={open:false,id:0,ac:null,req:null,pend:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
 function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; }
 function lyrSetLines(lines,synced){
   lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
@@ -2151,11 +2152,20 @@ function lyrTick(force){
   if(ans>=0&&lyr.els[ans]){ lyr.els[ans].classList.add('act'); if(!lyr.manual||force) lyrCenter(lyr.els[ans],!force); }
   lyrBlur(ans);
 }
+// A new track always starts from a clean view: no stale lines, no "scrolled away" state from the previous song.
+// The lookup itself only runs while the lyrics view is open (lyrEnsure), so a closed view makes no network requests.
 function lyrRequest(t,buf){
-  lyrCancel(); lyrSetLines([],false); lyr.cur=t;
+  lyrCancel(); lyrSetLines([],false); lyr.cur=t; lyr.pend=null;
+  lyr.manual=false; lyrSync.hidden=true;
   if(!lyrCfg.on){ lyrShow(''); return; }
-  if(!t){ lyrSetLines([],false); lyrShow('No track loaded'); return; }
-  lyr.req={t,buf,id:lyr.id};
+  if(!t){ lyrShow('No track loaded'); return; }
+  lyr.pend={t,buf};
+  lyrShow(lyr.open?'Looking for lyrics…':'');
+  lyrEnsure();
+}
+function lyrEnsure(){
+  if(!lyr.open||!lyr.pend||lyr.ac||lyr.req) return;
+  lyr.req={t:lyr.pend.t,buf:lyr.pend.buf,id:lyr.id};
   lyrShow('Looking for lyrics…');
   lyrTryStart();
 }
@@ -2163,8 +2173,10 @@ function lyrRequest(t,buf){
 function lyrTryStart(){
   const r=lyr.req; if(!r) return;
   const stream=isStreamTrack(r.t);
-  const dur=stream?(r.t.duration||0):audio.duration;
-  if(!stream&&!(isFinite(dur)&&dur>0)) return;
+  // A restored song (see primeLast) has no audio loaded yet, so use its stored duration instead of waiting for metadata.
+  const primed=!stream&&srcId!==r.t.id;
+  const dur=(stream||primed)?(r.t.duration||0):audio.duration;
+  if(!stream&&!primed&&!(isFinite(dur)&&dur>0)) return;
   lyr.req=null;
   runLyrics(r,dur);
 }
@@ -2179,7 +2191,7 @@ async function runLyrics(r,dur){
     }catch(e){ res=null; }
   }
   if(id!==lyr.id) return;
-  lyr.ac=null;
+  lyr.ac=null; lyr.pend=null;
   if(res&&res.lines&&res.lines.length){ lyrSetLines(res.lines,res.kind==='synced'); lyrShow(''); lyrTick(true); }
   else { lyrSetLines([],false); lyrShow('Lyrics not available'); }
 }
@@ -2195,7 +2207,7 @@ function syncLyrUI(){
 }
 function setLyricsOn(on){
   lyrCfg.on=!!on; ls.set('eqp-lyrics-on',lyrCfg.on);
-  if(!lyrCfg.on){ lyrCancel(); lyrSetLines([],false); lyrShow(''); }
+  if(!lyrCfg.on){ lyrCancel(); lyr.pend=null; lyrSetLines([],false); lyrShow(''); }
   syncLyrUI();
   if(lyrCfg.on&&curId!=null){
     const t=byId(curId);
@@ -2209,7 +2221,9 @@ const lyrSync=$('#lyrSync');
 lyrBtn.onclick=()=>{
   if(!lyrCfg.on){ setLyricsOn(true); lyr.open=true; }
   else lyr.open=!lyr.open;
-  lyr.manual=false; syncLyrUI(); if(lyr.open) lyrTick(true);
+  lyr.manual=false;
+  if(!lyr.open&&(lyr.ac||lyr.req)) lyrCancel();   // closing stops a lookup in progress; opening again restarts it (lyr.pend survives)
+  syncLyrUI(); lyrEnsure(); if(lyr.open) lyrTick(true);
 };
 ['wheel','touchmove'].forEach(ev=>lyrScroll.addEventListener(ev,()=>{ if(!lyr.synced) return; lyr.manual=true; lyrSync.hidden=false; },{passive:true}));
 lyrSync.onclick=()=>{ lyr.manual=false; lyrSync.hidden=true; lyrTick(true); };

@@ -527,7 +527,6 @@ body.stream-dsp #sEq .panel{opacity:.38;filter:grayscale(.6);pointer-events:none
   .artwrap{grid-column:1;grid-row:3}.pright{grid-column:2;grid-row:3;justify-content:center;gap:6px}
   #sPlayer .transport button{width:50px;height:50px}.dock button{height:38px}
   #sPlayer .title{font-size:19px}#sPlayer .artist{font-size:16px}
-  #stage.lyr-on .artwrap{grid-column:1/-1}#stage.lyr-on .pright{display:none}
 }
 
 /* ---- polish ---- */
@@ -662,8 +661,7 @@ body.no-motion *,body.no-motion *::before,body.no-motion *::after{transition-dur
 #stage.landscape:not(.wide).short #sPlayer .transport button svg{width:26px;height:26px}
 #stage.landscape:not(.wide).short #sPlayer .transport button.big svg{width:36px;height:36px}
 #stage.landscape:not(.wide).short .dock button{height:34px}
-#stage.landscape:not(.wide).short.lyr-on .artwrap{grid-column:1/-1}
-#stage.landscape:not(.wide).short.lyr-on .pright{display:none}
+/* Lyrics stay beside the controls in short landscape; hiding the controls trapped the user in the lyrics view. */
 #stage.landscape:not(.wide) .eqstrip{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
 #stage.landscape:not(.wide) .eqstrip::-webkit-scrollbar{display:none}
 #stage.landscape:not(.wide) .eqstrip button,#stage.landscape:not(.wide) .eqstrip select{flex:0 0 auto;min-height:32px;font-size:12px;padding:0 9px}
