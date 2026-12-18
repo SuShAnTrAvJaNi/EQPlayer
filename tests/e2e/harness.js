@@ -8,7 +8,7 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png' };
 
-function serve() {
+function serve(overrides) {
   const srv = http.createServer((req, res) => {
     let p = decodeURIComponent(req.url.split('?')[0]);
     if (p.endsWith('/')) p += 'index.html';
@@ -16,6 +16,7 @@ function serve() {
     if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
     let body = fs.readFileSync(f);
     if (p === '/app.js') body = Buffer.from(body.toString().replace(/\ninit\(\);\n\}\)\(\);\s*$/, '\nwindow.__e=s=>eval(s);\ninit();\n})();\n'));
+    if (overrides[p]) body = Buffer.from(overrides[p](body.toString()));
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream' });
     res.end(body);
   });
@@ -40,10 +41,11 @@ async function launch() {
   const exe = process.env.CHROME_PATH || ['/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((x) => fs.existsSync(x));
   if (!exe) { console.log('skip  no Chrome found (set CHROME_PATH)'); process.exit(0); }
   const browser = await chromium.launch({ executablePath: exe, args: ['--autoplay-policy=no-user-gesture-required', '--no-sandbox'] });
-  const { srv, url } = await serve();
+  const overrides = {};
+  const { srv, url } = await serve(overrides);
   const W = (ms) => new Promise((r) => setTimeout(r, ms));
   async function page(opts = {}) {
-    const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, ...opts });
+    const ctx = await browser.newContext({ serviceWorkers: opts.sw ? 'allow' : 'block', viewport: { width: 390, height: 844 }, ...opts, sw: undefined });
     const p = await ctx.newPage();
     p.errors = [];
     p.on('pageerror', (e) => p.errors.push(String(e)));
@@ -54,7 +56,7 @@ async function launch() {
     p.add = async (files) => { await p.setInputFiles('#files', files); await W(2500); };
     return p;
   }
-  return { browser, page, url, W, close: async () => { await browser.close(); srv.close(); } };
+  return { browser, page, url, W, override: (p, fn) => { overrides[p] = fn; }, close: async () => { await browser.close(); srv.close(); } };
 }
 
 // Tiny runner: each test is isolated, failures are collected and set the exit code.
