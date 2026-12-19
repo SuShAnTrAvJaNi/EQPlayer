@@ -99,6 +99,9 @@ const preNode=ac.createGain();
 const dryGain=ac.createGain(), wetGain=ac.createGain();
 const mkBand=(f,i)=>{const n=ac.createBiquadFilter();n.type=(state.types&&state.types[i])||'peaking';n.frequency.value=f;n.Q.value=(state.qs&&state.qs[i])||BQ;n.gain.value=0;return n;};
 const mkShelf=(type,f)=>{const n=ac.createBiquadFilter();n.type=type;n.frequency.value=f;n.gain.value=0;return n;};
+// Both signal paths start at gain 1: without this the dry and the EQ'd copy play together (doubled level, comb filtering)
+// until the first A/B or preset click, and a saved "EQ off" would not be honoured after a reload.
+dryGain.gain.value=state.bypass?1:0; wetGain.gain.value=state.bypass?0:1;
 const BASS_HZ=110, TREBLE_HZ=7500;
 const bassNode=mkShelf('lowshelf',BASS_HZ), trebleNode=mkShelf('highshelf',TREBLE_HZ);
 const filters=state.freqs.map(mkBand);
@@ -136,7 +139,7 @@ const revConv=ac.createConvolver(), revWet=ac.createGain(), revDry=ac.createGain
 wMerge.connect(revDry); revDry.connect(limiterIn); wMerge.connect(revConv); revConv.connect(revWet); revWet.connect(limiterIn);
 const REV={Room:{dec:.55,pd:.004},Auditorium:{dec:1.5,pd:.012},'Great Hall':{dec:2.8,pd:.02},Stadium:{dec:4.4,pd:.03}};
 const REV_INFO={Off:'Reverb is off',Room:'Small room · 0.5 s',Auditorium:'Concert room · 1.5 s','Great Hall':'Large hall · 2.8 s',Stadium:'Open arena · 4.4 s'};
-const impCache={}; let curRev=null;
+const impCache={}; let curRev=null, revSwapT=0, revBusy=false;
 function makeImpulse(name){
   const p=REV[name], sr=ac.sampleRate, n=Math.max(64,Math.floor(sr*p.dec)), pd=Math.floor(sr*p.pd), buf=ac.createBuffer(2,n,sr);
   for(let c=0;c<2;c++){
@@ -153,11 +156,23 @@ function applyFx(){
   const t=ac.currentTime, b=state.bal;
   balL.gain.setTargetAtTime(b>0?1-b/100:1,t,0.02); balR.gain.setTargetAtTime(b<0?1+b/100:1,t,0.02);
   wGain.gain.setTargetAtTime(state.width/100,t,0.02);
-  if(state.revType!==curRev){
-    curRev=state.revType;
-    if(curRev!=='Off'){ if(!impCache[curRev]) impCache[curRev]=makeImpulse(curRev); revConv.buffer=impCache[curRev]; } else { revConv.buffer=null; }
-  }
   const m=state.revType==='Off'?0:state.revMix/100;
+  if(state.revType!==curRev){
+    // swapping the impulse while it is audible clicks: fade the wet signal out, swap, fade back in
+    curRev=state.revType; const want=curRev;
+    clearTimeout(revSwapT); revBusy=true;
+    revWet.gain.cancelScheduledValues(t); revWet.gain.setTargetAtTime(0,t,0.012);
+    revSwapT=setTimeout(()=>{
+      revBusy=false;
+      if(curRev!==want){ applyFx(); return; }
+      if(want!=='Off'){ if(!impCache[want]) impCache[want]=makeImpulse(want); revConv.buffer=impCache[want]; } else { revConv.buffer=null; }
+      const n=ac.currentTime, mm=state.revType==='Off'?0:state.revMix/100;
+      revWet.gain.cancelScheduledValues(n); revWet.gain.setTargetAtTime(mm*0.9,n,0.03);
+    },70);
+    revDry.gain.setTargetAtTime(1-m*0.25,t,0.03);
+    return;
+  }
+  if(revBusy){ revDry.gain.setTargetAtTime(1-m*0.25,t,0.03); return; }   // the pending swap sets the wet level when it lands
   revWet.gain.setTargetAtTime(m*0.9,t,0.03); revDry.gain.setTargetAtTime(1-m*0.25,t,0.03);
 }
 limiterIn.connect(limiter); limiter.connect(master); master.connect(an); an.connect(volNode); volNode.connect(ac.destination);
@@ -383,6 +398,7 @@ const syncBal=makeKnob($('#knBal'),'bal','BALANCE',{min:-100,max:100,step:1,fx:t
 const syncWidth=makeKnob($('#knWidth'),'width','WIDTH',{min:0,max:200,step:5,def:100,fx:true,fmt:v=>v+'%'});
 const syncRevMix=makeKnob($('#knRevMix'),'revMix','MIX',{min:0,max:100,step:1,def:35,uni:true,fx:true,fmt:v=>v+'%'});
 
+const hzText=f=>{ f=Math.round(+f||0); return f>=1000?(Math.round(f/10)/100)+' kHz':f+' Hz'; };
 function syncParamBar(){
   const ep=eqParam; if(!ep) return;
   const i=ep.sel, fq=state.freqs[i]||BANDS[i], q=state.qs[i]||BQ, tp=state.types[i]||'peaking';
@@ -391,13 +407,15 @@ function syncParamBar(){
   $('#sEq').classList.toggle('param-open',vis);
   $('#paramTog').classList.toggle('on',vis);
   cols.forEach((c,idx)=>c.col.classList.toggle('sel',vis&&idx===i));
-  $('#pBandLbl').textContent='Band '+(i+1)+' ('+ep.fLabel(fq)+' Hz)';
+  $('#pBandLbl').textContent='Band '+(i+1)+' ('+hzText(fq)+')';
   $('#pType').value=tp;
   const pos=Math.round(Math.log(clamp(fq,20,20000)/20)/Math.log(1000)*1000);
   $('#pFreq').value=pos; fillR($('#pFreq'));
-  $('#pFreqO').textContent=Math.round(fq)+' Hz';
+  $('#pFreqO').textContent=hzText(fq);
   $('#pQ').value=q; fillR($('#pQ'));
-  $('#pQO').textContent=q.toFixed(2);
+  // the browser's shelf filters have no Q (it is ignored), so the slider is disabled instead of pretending to work
+  $('#pQ').disabled=tp!=='peaking'; $('#pQ').title=tp==='peaking'?'':'Shelf filters have no Q';
+  $('#pQO').textContent=tp==='peaking'?q.toFixed(2):'n/a';
 }
 function openParamBar(open){
   const ep=eqParam; if(!ep) return;
@@ -436,7 +454,7 @@ function syncUI(){
     const fq=state.freqs[i]||BANDS[i], tp=state.types[i]||'peaking';
     const suf=tp==='lowshelf'?'L':tp==='highshelf'?'H':'';
     c.bf.textContent=(ep?ep.fLabel(fq):LBL[i])+suf;
-    c.bt.setAttribute('aria-label',Math.round(fq)+' Hz');
+    c.bt.setAttribute('aria-label',hzText(fq));
   });
   const shown=preShown();
   const f=(shown-PMIN)/(PMAX-PMIN), z=-PMIN/(PMAX-PMIN), lo=Math.min(f,z), hi=Math.max(f,z);
@@ -549,6 +567,10 @@ delBtn.onclick=()=>{
   const name=v.slice(2);
   showModal({title:'Delete preset',text:'Delete “'+name+'”?',ok:'Delete',danger:true,onOk:()=>{
     delete customPresets[name]; ls.set('eqp-presets10',customPresets); renderPresetSelect('');
+    // devices that pointed at this preset go back to the global EQ instead of silently doing nothing
+    let dm=false; Object.keys(devEqMap).forEach(k=>{ if(devEqMap[k]==='u:'+name){ delete devEqMap[k]; dm=true; } });
+    if(dm){ ls.set('eqp-dev-eq',devEqMap); if(typeof syncDevEqUI==='function') syncDevEqUI(); }
+    if(ls.get('eqp-global-preset','')==='u:'+name) ls.set('eqp-global-preset','');
     if(typeof refreshEqPickers==='function') refreshEqPickers();
   }});
 };
@@ -1651,18 +1673,20 @@ function stopCurrent(){
 /* Shuffle plays every song once per round (no repeats until all were played, then it ends, or starts a new round
    with Repeat All) and Previous walks back through what was actually played. The next pick is remembered so the
    crossfade and the real "next" agree on the same song. */
-let shufStack=[], shufRef=null, shufPick=null;
-function shufSync(){ if(shufRef!==queue){ shufRef=queue; shufStack=curId!=null?[curId]:[]; shufPick=null; } }
+let shufStack=[], shufFwd=[], shufRef=null, shufPick=null;
+function shufSync(){ if(shufRef!==queue){ shufRef=queue; shufStack=curId!=null?[curId]:[]; shufFwd=[]; shufPick=null; } }
 function shufNote(id){   // call whenever the current song changes
   shufSync();
   const n=shufStack.length;
-  if(n>1&&shufStack[n-2]===id) shufStack.pop();          // went back
-  else if(shufStack[n-1]!==id){ shufStack.push(id); }
+  if(n>1&&shufStack[n-2]===id){ shufFwd.push(shufStack.pop()); }          // went back: Next returns to the song just left
+  else if(shufStack[n-1]!==id){ shufStack.push(id); if(shufFwd[shufFwd.length-1]===id) shufFwd.pop(); else shufFwd=[]; }
   shufPick=null;
 }
 function shufNext(){
   shufSync();
   if(shufPick&&shufPick.from===curId&&queue.includes(shufPick.id)) return shufPick.id;
+  while(shufFwd.length&&!queue.includes(shufFwd[shufFwd.length-1])) shufFwd.pop();
+  if(shufFwd.length) return shufFwd[shufFwd.length-1];
   const played=new Set(shufStack);
   let pool=queue.filter(id=>!played.has(id)&&byId(id));
   if(!pool.length){
@@ -2853,7 +2877,7 @@ outDev.onchange=()=>{
   if(prefs.devEqAuto){
     maybeAutoSwitchEq(curId);
     const p=devEqMap[curSinkKey()];
-    if(p) toast('EQ switched to “'+p.slice(2)+'”');
+    if(p&&presetSel.value===p) toast('EQ switched to “'+p.slice(2)+'”');
   }
 };
 if(navigator.mediaDevices&&navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange',fillOutputs);
