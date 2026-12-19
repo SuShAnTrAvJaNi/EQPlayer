@@ -193,9 +193,14 @@ for(let i=0;i<NPTS;i++) freqs[i]=20*Math.pow(1000,i/(NPTS-1));
 
 let grDb=0, rgActiveDb=0;
 function rgTrimFor(t){
-  if(prefs.rgMode==='off'||!t||(t.source&&t.source!=='local')||t.rgDb==null||!isFinite(t.rgDb)) return 0;
-  return clamp(t.rgDb,-18,12);
+  if(prefs.rgMode==='off'||!t||(t.source&&t.source!=='local')) return 0;
+  // rgDb is what the file's ReplayGain tag says; rgScan is our own measurement. They are kept apart so measuring a
+  // song never destroys the tag value: Scan mode prefers the measurement, Auto prefers the tag.
+  const ok=v=>v!=null&&isFinite(v);
+  const v=prefs.rgMode==='scan'?(ok(t.rgScan)?t.rgScan:t.rgDb):(ok(t.rgDb)?t.rgDb:t.rgScan);
+  return ok(v)?clamp(v,-18,12):0;
 }
+const rgNeedsScan=t=>prefs.rgMode!=='off'&&!!t&&!(t.source&&t.source!=='local')&&(prefs.rgMode==='scan'?t.rgScan==null:(t.rgDb==null&&t.rgScan==null));
 function curRgTrim(){
   if(typeof curId==='undefined'||curId==null) return 0;
   return rgTrimFor(typeof byId==='function'?byId(curId):null);
@@ -525,11 +530,18 @@ $('#savePreset').onclick=()=>{
   showModal({title:'Save preset',text:'Name this EQ setting (e.g. Headphones).',input:true,value:'',ok:'Save',onOk:name=>{
     name=name.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,30);
     if(!name) return toast('Give the preset a name');
-    customPresets[name]={gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,revType:state.revType,revMix:state.revMix};
-    ls.set('eqp-presets10',customPresets);
-    renderPresetSelect('u:'+name);
-    if(typeof refreshEqPickers==='function') refreshEqPickers();
-    toast('Saved “'+name+'”');
+    if(name==='__proto__') return toast('Choose another name');
+    const snap={gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,revType:state.revType,revMix:state.revMix};
+    const store_=()=>{
+      customPresets[name]=snap;
+      ls.set('eqp-presets10',customPresets);
+      renderPresetSelect('u:'+name);
+      if(typeof refreshEqPickers==='function') refreshEqPickers();
+      toast('Saved “'+name+'”');
+    };
+    // never replace an existing preset without asking (its name may also be used by a device)
+    if(Object.prototype.hasOwnProperty.call(customPresets,name)) showModal({title:'Replace preset',text:'A preset called “'+name+'” already exists. Replace it with the current EQ?',ok:'Replace',danger:true,onOk:store_});
+    else store_();
   }});
 };
 delBtn.onclick=()=>{
@@ -548,11 +560,18 @@ $('#presetIn').onchange=async e=>{
     const txt=await f.text();
     const list=H.parsePresetImport?H.parsePresetImport(txt,f.name):null;
     if(!list||!list.length) return toast('Could not recognize preset or AutoEQ format',3200);
-    list.forEach(({name,preset})=>{ customPresets[name]=preset; });
+    // an imported preset never replaces one of yours: a name that is taken gets " (2)", " (3)", ...
+    const has=n=>Object.prototype.hasOwnProperty.call(customPresets,n);
+    const names=[];
+    list.forEach(({name,preset})=>{
+      let n=String(name||'Preset').slice(0,30)||'Preset'; if(n==='__proto__') n='Preset';
+      for(let k=2;has(n);k++){ const suf=' ('+k+')'; n=String(name).slice(0,30-suf.length)+suf; }
+      customPresets[n]=preset; names.push(n);
+    });
     ls.set('eqp-presets10',customPresets);
-    applyPreset('u:'+list[0].name);
+    applyPreset('u:'+names[0]);
     if(typeof refreshEqPickers==='function') refreshEqPickers();
-    toast('Imported '+list.length+' preset'+(list.length>1?'s':'')+' (“'+list[0].name+'”)',3400);
+    toast('Imported '+list.length+' preset'+(list.length>1?'s':'')+' (“'+names[0]+'”)',3400);
   }catch(err){ toast(err&&err.code==='bad-json'?'That preset file is not valid JSON':'Could not read preset file',3200); }
 };
 $('#expPreset').onclick=()=>{
@@ -1489,13 +1508,13 @@ async function readTrackSource(t){
   return buf?{ file:null, buf }:null;
 }
 function maybeScanLoudness(t,buf){
-  if(prefs.rgMode==='off'||!buf||(t.rgDb!=null&&prefs.rgMode!=='scan')) return;
+  if(!buf||!rgNeedsScan(t)) return;
   if(t._rgScanning) return;
   t._rgScanning=true;
   ac.decodeAudioData(buf.slice(0)).then(ab=>{
     const chs=[]; for(let c=0;c<ab.numberOfChannels;c++) chs.push(ab.getChannelData(c));
     const db=H.computeLoudnessGainDb?H.computeLoudnessGainDb(chs,-14):0;
-    t.rgDb=db; store.putTrack(t).catch(()=>{});
+    t.rgScan=db; store.putTrack(t).catch(()=>{});
     if(curId===t.id){ recompute(); syncUI(); }
   }).catch(()=>{}).finally(()=>{ delete t._rgScanning; });
 }
@@ -2846,7 +2865,7 @@ rgSel.onchange=()=>{
   recompute(); syncUI();
   if(prefs.rgMode!=='off'&&curId!=null){
     const t=byId(curId);
-    if(t&&!isStreamTrack(t)&&(t.rgDb==null||prefs.rgMode==='scan')) readTrackSource(t).then(s=>s&&(s.buf?s.buf:s.file.arrayBuffer())).then(b=>b&&maybeScanLoudness(t,b)).catch(()=>{});
+    if(t&&!isStreamTrack(t)&&rgNeedsScan(t)) readTrackSource(t).then(s=>s&&(s.buf?s.buf:s.file.arrayBuffer())).then(b=>b&&maybeScanLoudness(t,b)).catch(()=>{});
   }
 };
 xfSel.value=String(prefs.xfade||0);
