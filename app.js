@@ -1081,7 +1081,11 @@ const savePlaylists=()=>ls.set('eqp-playlists-v1',playlists);
 const byPlaylist=id=>playlists.find(p=>p.id===id);
 const searchEl=$('#slist');
 function viewList(){ return lib; }
-function syncQueue(){ if(qsrc==='all') queue=lib.map(t=>t.id); }
+function syncQueue(){   // in place, so the shuffle history survives adding or removing songs
+  if(qsrc!=='all') return;
+  const ids=lib.map(t=>t.id);
+  if(ids.length!==queue.length||ids.some((x,i)=>x!==queue[i])){ queue.splice(0,queue.length,...ids); shufPick=null; }
+}
 const seek=$('#seek'), vol=$('#vol');
 const fillR=el=>{ const mn=+el.min||0, mx=+el.max||100; el.style.setProperty('--p',((+el.value-mn)/(mx-mn)*100).toFixed(1)+'%'); };
 const setSeek=v=>{ seek.value=v; drawWave(); };
@@ -1504,7 +1508,7 @@ async function loadTrack(id,opts){
   document.body.classList.remove('stream-dsp');
   if(SX.active()) SX.stop();
   const token=++loadToken;
-  curId=id; curSlot=null; maybeAutoSwitchEq(id); renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
+  curId=id; curSlot=null; shufNote(id); maybeAutoSwitchEq(id); renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
   let srcData=null;
   try{ srcData=await readTrackSource(t); }catch(e){
     if(e&&e.permission){ wantPlay=false; playBtn.innerHTML=ICON.play; }
@@ -1577,7 +1581,7 @@ async function startCrossfade(nextTrackId,fadeSec){
   const rem=isFinite(outEl.duration)?outEl.duration-outEl.currentTime:fadeSec;
   const dur=Math.max(0.4,Math.min(fadeSec,rem));
   activeDeck=inIdx; audio=inEl;
-  curId=nextTrackId; srcId=nextTrackId; curSlot=null; pendingPos=0;
+  curId=nextTrackId; srcId=nextTrackId; curSlot=null; pendingPos=0; shufNote(nextTrackId);
   if(!t.fmt&&buf) t.fmt=audioFmt(buf,t.name);
   maybeAutoSwitchEq(nextTrackId);
   recompute(true);   // the shared preamp takes the incoming track's ReplayGain trim in one step...
@@ -1625,11 +1629,42 @@ function stopCurrent(){
   curId=null; curSlot=null; srcId=null; ls.set('eqp-last',null); renderNow(null); markCurrent();
   if('mediaSession' in navigator){ try{ navigator.mediaSession.metadata=null; }catch(e){} }
 }
+/* Shuffle plays every song once per round (no repeats until all were played, then it ends, or starts a new round
+   with Repeat All) and Previous walks back through what was actually played. The next pick is remembered so the
+   crossfade and the real "next" agree on the same song. */
+let shufStack=[], shufRef=null, shufPick=null;
+function shufSync(){ if(shufRef!==queue){ shufRef=queue; shufStack=curId!=null?[curId]:[]; shufPick=null; } }
+function shufNote(id){   // call whenever the current song changes
+  shufSync();
+  const n=shufStack.length;
+  if(n>1&&shufStack[n-2]===id) shufStack.pop();          // went back
+  else if(shufStack[n-1]!==id){ shufStack.push(id); }
+  shufPick=null;
+}
+function shufNext(){
+  shufSync();
+  if(shufPick&&shufPick.from===curId&&queue.includes(shufPick.id)) return shufPick.id;
+  const played=new Set(shufStack);
+  let pool=queue.filter(id=>!played.has(id)&&byId(id));
+  if(!pool.length){
+    if(prefs.repeat!==1) return null;
+    shufStack=curId!=null?[curId]:[];                        // new round
+    pool=queue.filter(id=>id!==curId&&byId(id));
+    if(!pool.length) return curId!=null&&queue.includes(curId)?curId:null;
+  }
+  const id=pool[Math.floor(Math.random()*pool.length)];
+  shufPick={from:curId,id};
+  return id;
+}
 function nextId(dir){
   if(!queue.length) return null;
+  if(prefs.shuffle&&queue.length>1){
+    if(dir>0) return shufNext();
+    shufSync(); const n=shufStack.length;
+    if(n>1&&queue.includes(shufStack[n-2])) return shufStack[n-2];
+  }
   let i=queue.indexOf(curId);
   if(i<0&&curSlot!=null) i=dir>0?curSlot:curSlot+1;
-  if(prefs.shuffle&&dir>0&&queue.length>1){ let r; do{r=Math.floor(Math.random()*queue.length);}while(r===i); return queue[r]; }
   if(i<0) i=dir>0?-1:queue.length;
   const n=i+dir;
   if(n<0) return prefs.repeat===1?queue[queue.length-1]:queue[0];
@@ -1788,7 +1823,9 @@ function askRemove(id){
   const t=byId(id); if(!t) return;
   showModal({title:'Remove song',text:'Remove “'+t.title+'” from the app? Your original file is not touched.',ok:'Remove',danger:true,onOk:async()=>{
     try{ await store.del(id); }catch(e){ toast('Could not remove it'); return; }
-    lib=lib.filter(x=>x.id!==id); queue=queue.filter(x=>x!==id);
+    lib=lib.filter(x=>x.id!==id);
+    { const qi=queue.indexOf(id); if(qi>=0){ queue.splice(qi,1); if(curSlot!=null&&qi<=curSlot) curSlot--; shufPick=null; } }
+    shufStack=shufStack.filter(x=>x!==id);
     if(favs.delete(id)) ls.set('eqp-favs',[...favs]);
     let plChanged=false; playlists.forEach(p=>{ const l=p.trackIds.length; p.trackIds=p.trackIds.filter(x=>x!==id); if(p.trackIds.length!==l) plChanged=true; });
     if(plChanged) savePlaylists();
@@ -1858,7 +1895,7 @@ let wd=null;
 // Restores the last song's name, cover and position without reading its audio.
 // The file is read the first time Play, Next or a seek needs it.
 function primeLast(t,pos){
-  curId=t.id; curSlot=null; srcId=null; pendingPos=pos; renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
+  curId=t.id; curSlot=null; shufNote(t.id); srcId=null; pendingPos=pos; renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
   if(t.fmt) $('#tBadge').textContent=t.fmt;
   $('#cur').textContent=fmtTime(pos); $('#dur').textContent='0:00';
   setMediaSession(t);
@@ -2027,7 +2064,7 @@ $('#prev').onclick=()=>{
 
 const shufBtn=$('#shuf'), repBtn=$('#rep');
 function syncModes(){ shufBtn.classList.toggle('on',prefs.shuffle); repBtn.classList.toggle('on',prefs.repeat>0); repBtn.innerHTML=prefs.repeat===2?ICON.rep1:ICON.rep; }
-shufBtn.onclick=()=>{prefs.shuffle=!prefs.shuffle;savePrefs();syncModes();};
+shufBtn.onclick=()=>{prefs.shuffle=!prefs.shuffle;shufRef=null;shufSync();savePrefs();syncModes();qRender();};
 repBtn.onclick=()=>{prefs.repeat=(prefs.repeat+1)%3;savePrefs();syncModes();};
 let internalPauses=0, idleT=0;
 // Release the audio thread once playback has been paused for a while; every play path calls kick()/ac.resume() first.
@@ -2450,7 +2487,7 @@ async function loadStreamTrack(t,opts){
   loadToken++;
   audio.pause(); audio.removeAttribute('src'); audio.load(); srcId=null;
   if(curUrl){ URL.revokeObjectURL(curUrl); curUrl=null; }
-  curId=t.id; curSlot=null; renderNow(t); markCurrent(); scrollToCurrent();
+  curId=t.id; curSlot=null; shufNote(t.id); renderNow(t); markCurrent(); scrollToCurrent();
   document.body.classList.add('stream-dsp');
   setCover(null);
   if(t.art) paintArt(t.art);
@@ -2645,8 +2682,10 @@ function qRender(){
   if(!queue.length) qList.innerHTML='<div class="empty">Nothing queued</div>';
 }
 function qRemoveAt(i){
-  const id=queue[i]; if(id===curId) curSlot=i-1;   // the song keeps playing; Next and Prev count from its old slot
-  queue.splice(i,1); saveQueue();
+  const id=queue[i];
+  if(id===curId) curSlot=i-1;   // the song keeps playing; Next and Prev count from its old slot
+  else if(curSlot!=null&&i<=curSlot) curSlot--;
+  queue.splice(i,1); shufPick=null; saveQueue();
   qRender(); renderNowTrackNo();
 }
 function renderNowTrackNo(){ const t=curId!=null?byId(curId):null; if(t){ const pos=queue.indexOf(t.id); $('#tSub').textContent=(t.album?t.album+' · ':'')+(pos>=0?'Track '+(pos+1)+' of '+queue.length:''); } }
