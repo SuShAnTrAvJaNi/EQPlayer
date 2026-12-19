@@ -200,7 +200,7 @@ function curRgTrim(){
   if(typeof curId==='undefined'||curId==null) return 0;
   return rgTrimFor(typeof byId==='function'?byId(curId):null);
 }
-function recompute(){
+function recompute(instant){
   curve.fill(0);
   allShadow.forEach(sh=>{
     sh.getFrequencyResponse(freqs,mag,ph);
@@ -217,7 +217,8 @@ function recompute(){
   }
   rgActiveDb=curRgTrim();
   const baseDb=state.bypass?rgActiveDb:(state.pre-grDb+rgActiveDb);
-  preNode.gain.setTargetAtTime(Math.pow(10,baseDb/20),ac.currentTime,0.03);
+  if(instant){ preNode.gain.cancelScheduledValues(ac.currentTime); preNode.gain.setValueAtTime(Math.pow(10,baseDb/20),ac.currentTime); }
+  else preNode.gain.setTargetAtTime(Math.pow(10,baseDb/20),ac.currentTime,0.03);
 }
 let applying=false;
 function update(){
@@ -1433,7 +1434,7 @@ function renderNow(t){
   if(typeof qRender==='function') qRender();
 }
 let pauseAt=0;                      // time of the last ⏸ tap: a play request made before it must not start playback
-let xfading=false, xfadeTimer=0, xfadeOldUrl=null, autoEqApplied=false;
+let xfading=false, xfadeTimer=0, xfadeOldUrl=null, xfadeGen=0, xfadePre=null, xfadeSkip='', autoEqApplied=false;
 let releasePeek=()=>{};   // assigned by the swipe handler: frees the next-track artwork preview
 const devEqMap=ls.get('eqp-dev-eq',{});
 function curSinkKey(){ return ls.get('eqp-sink','')||'default'; }
@@ -1449,9 +1450,16 @@ function maybeAutoSwitchEq(trackId){
     if(g&&presetSel.value!==g) applyPreset(g,true);
   }
 }
+// Ends a crossfade (or one that is still preparing) at once. Bumping the generation makes the async part of
+// startCrossfade give up instead of switching decks later, so a song the user picked meanwhile is never overridden.
 function cancelCrossfade(){
+  xfadeGen++;
   clearTimeout(xfadeTimer); xfadeTimer=0; xfading=false;
-  if(xfadeOldUrl){ URL.revokeObjectURL(xfadeOldUrl); xfadeOldUrl=null; }   // the outgoing deck is dropped below
+  if(xfadePre){   // the incoming deck was loaded but never became current: undo it
+    const {url,oldUrl}=xfadePre; xfadePre=null;
+    if(curUrl===url) curUrl=oldUrl;
+    URL.revokeObjectURL(url); xfadeOldUrl=null;
+  } else if(xfadeOldUrl){ URL.revokeObjectURL(xfadeOldUrl); xfadeOldUrl=null; }   // the outgoing deck is dropped below
   const t=ac.currentTime;
   deckGains[activeDeck].gain.cancelScheduledValues(t); deckGains[activeDeck].gain.setValueAtTime(1,t);
   const oth=decks[1-activeDeck];
@@ -1534,48 +1542,64 @@ async function loadTrack(id,opts){
 async function startCrossfade(nextTrackId,fadeSec){
   const t=byId(nextTrackId); if(!t||isStreamTrack(t)||xfading) return;
   xfading=true;
+  const gen=++xfadeGen, stale=()=>gen!==xfadeGen;   // stale: cancelCrossfade() ran (song picked, paused, stopped) and owns the state now
   const outIdx=activeDeck, inIdx=1-activeDeck;
   const outEl=decks[outIdx], inEl=decks[inIdx];
   let srcData=null;
-  try{ srcData=await readTrackSource(t); }catch(e){ xfading=false; return; }
-  if(!srcData||!wantPlay||outEl!==audio){ xfading=false; return; }
+  try{ srcData=await readTrackSource(t); }catch(e){ if(!stale()){ xfading=false; xfadeSkip=curId+':'+nextTrackId; } return; }
+  if(stale()) return;
+  if(!srcData||!wantPlay||outEl!==audio){ xfading=false; if(!srcData) xfadeSkip=curId+':'+nextTrackId; return; }
   let buf=srcData.buf;
-  if(!buf&&srcData.file){ try{ buf=await srcData.file.arrayBuffer(); }catch(e){} }
+  if(!buf&&srcData.file){ try{ buf=await srcData.file.arrayBuffer(); }catch(e){} if(stale()) return; }
+  if(!wantPlay){ xfading=false; return; }
   const url=srcData.file?URL.createObjectURL(srcData.file):URL.createObjectURL(new Blob([buf],{type:t.mime||'audio/mpeg'}));
   const oldUrl=curUrl; curUrl=url; xfadeOldUrl=oldUrl;
-  inEl.src=url; 
-  try{
-    const now=ac.currentTime, dur=Math.max(0.4,fadeSec);
-    deckGains[outIdx].gain.cancelScheduledValues(now);
-    // The shared preamp switches to the incoming track's ReplayGain trim once it becomes current, so the
-    // outgoing deck is pre-compensated to keep its own loudness while it fades out.
-    const comp=Math.min(4,Math.max(0.25,Math.pow(10,(rgActiveDb-rgTrimFor(t))/20)));
-    deckGains[outIdx].gain.setValueAtTime(comp,now);
-    deckGains[outIdx].gain.linearRampToValueAtTime(0,now+dur);
-    deckGains[inIdx].gain.cancelScheduledValues(now);
-    deckGains[inIdx].gain.setValueAtTime(0,now);
-    deckGains[inIdx].gain.linearRampToValueAtTime(1,now+dur);
-    await inEl.play();
-    activeDeck=inIdx; audio=inEl;
-    curId=nextTrackId; srcId=nextTrackId; curSlot=null; pendingPos=0;
-    if(!t.fmt&&buf) t.fmt=audioFmt(buf,t.name);
-    maybeAutoSwitchEq(nextTrackId);
-    recompute();   // apply the incoming track's ReplayGain trim even when no device EQ preset changed
-    renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
-    lyrRequest(t,buf);
-    if(buf) maybeScanLoudness(t,buf);
-    store.cover(nextTrackId).then(c=>{ if(curId===nextTrackId){ setCover(c); setMediaSession(t); } }).catch(()=>{});
-    setMediaSession(t); savePos();
-    xfadeTimer=setTimeout(()=>{
-      xfading=false;
-      outEl.pause(); outEl.removeAttribute('src'); outEl.load();
-      if(xfadeOldUrl){ URL.revokeObjectURL(xfadeOldUrl); xfadeOldUrl=null; }
-    },Math.round(dur*1000)+120);
-  }catch(e){
-    xfading=false;
+  xfadePre={url,oldUrl};
+  deckGains[inIdx].gain.cancelScheduledValues(ac.currentTime); deckGains[inIdx].gain.setValueAtTime(0,ac.currentTime);
+  inEl.src=url;
+  // Start the incoming deck (silent: its gain is 0) and only then begin the fade, so a slow start cannot eat the fade
+  // and a refused play() leaves both gains untouched.
+  try{ await inEl.play(); }
+  catch(e){
+    if(stale()) return;
+    xfading=false; xfadePre=null; xfadeSkip=curId+':'+nextTrackId;
     if(inEl.getAttribute('src')){ inEl.pause(); inEl.removeAttribute('src'); inEl.load(); }
     URL.revokeObjectURL(url); curUrl=oldUrl; xfadeOldUrl=null;
+    const n=ac.currentTime;
+    deckGains[outIdx].gain.cancelScheduledValues(n); deckGains[outIdx].gain.setValueAtTime(1,n);
+    deckGains[inIdx].gain.cancelScheduledValues(n); deckGains[inIdx].gain.setValueAtTime(0,n);
+    return;
   }
+  if(stale()) return;
+  if(!wantPlay){ cancelCrossfade(); return; }   // paused while the incoming song was starting
+  xfadePre=null;
+  const rgOld=rgActiveDb;
+  const rem=isFinite(outEl.duration)?outEl.duration-outEl.currentTime:fadeSec;
+  const dur=Math.max(0.4,Math.min(fadeSec,rem));
+  activeDeck=inIdx; audio=inEl;
+  curId=nextTrackId; srcId=nextTrackId; curSlot=null; pendingPos=0;
+  if(!t.fmt&&buf) t.fmt=audioFmt(buf,t.name);
+  maybeAutoSwitchEq(nextTrackId);
+  recompute(true);   // the shared preamp takes the incoming track's ReplayGain trim in one step...
+  const now=ac.currentTime;
+  // ...so the outgoing deck is compensated in the very same step and keeps its own loudness while it fades out
+  const comp=Math.min(32,Math.max(1/32,Math.pow(10,(rgOld-rgTrimFor(t))/20)));
+  deckGains[outIdx].gain.cancelScheduledValues(now);
+  deckGains[outIdx].gain.setValueAtTime(comp,now);
+  deckGains[outIdx].gain.linearRampToValueAtTime(0,now+dur);
+  deckGains[inIdx].gain.cancelScheduledValues(now);
+  deckGains[inIdx].gain.setValueAtTime(0,now);
+  deckGains[inIdx].gain.linearRampToValueAtTime(1,now+dur);
+  renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
+  lyrRequest(t,buf);
+  if(buf) maybeScanLoudness(t,buf);
+  store.cover(nextTrackId).then(c=>{ if(curId===nextTrackId){ setCover(c); setMediaSession(t); } }).catch(()=>{});
+  setMediaSession(t); savePos();
+  xfadeTimer=setTimeout(()=>{
+    xfadeTimer=0; xfading=false;
+    outEl.pause(); outEl.removeAttribute('src'); outEl.load();
+    if(xfadeOldUrl){ URL.revokeObjectURL(xfadeOldUrl); xfadeOldUrl=null; }
+  },Math.round(dur*1000)+120);
 }
 function msPos(){
   try{
@@ -2009,7 +2033,8 @@ let internalPauses=0, idleT=0;
 function idleSuspend(){ if(audio.paused&&!wantPlay&&!xfading&&!unlocking&&ac.state==='running'){ try{ const p=ac.suspend(); if(p&&p.catch) p.catch(()=>{}); }catch(e){} } }
 decks.forEach(el=>{
   el.addEventListener('play',()=>{ if(el!==audio) return;  clearTimeout(idleT); cancelSleepFade();playBtn.innerHTML=ICON.pause;markCurrent();liveUntil=0;vizDirty=true; });
-  el.addEventListener('pause',()=>{ if(el!==audio) return; if(internalPauses>0) internalPauses--; else wantPlay=false; playBtn.innerHTML=ICON.play;markCurrent();savePos();liveUntil=performance.now()+4200; clearTimeout(idleT); idleT=setTimeout(idleSuspend,30000); });
+  el.addEventListener('pause',()=>{ if(el!==audio) return; if(internalPauses>0) internalPauses--; else{ wantPlay=false; if(xfading) cancelCrossfade(); }   // a pause must not leave the other deck playing, or let a pending fade start
+    playBtn.innerHTML=ICON.play;markCurrent();savePos();liveUntil=performance.now()+4200; clearTimeout(idleT); idleT=setTimeout(idleSuspend,30000); });
   el.addEventListener('ended',()=>{
     if(el!==audio||unlocking) return;
     if(repeatOne()) return;
@@ -2030,7 +2055,7 @@ decks.forEach(el=>{
     if(!seeking){ $('#cur').textContent=fmtTime(audio.currentTime); if(audio.duration) setSeek(Math.round(audio.currentTime/audio.duration*1000)); }
     if(prefs.xfade>0&&!xfading&&wantPlay&&!curIsStream()&&prefs.repeat!==2&&isFinite(audio.duration)&&audio.duration>prefs.xfade+2){
       const wallRem=audio.duration-audio.currentTime;
-      if(wallRem>0.2&&wallRem<=prefs.xfade){ const nid=nextId(1); if(nid!=null&&!isStreamTrack(byId(nid))) startCrossfade(nid,wallRem); }
+      if(wallRem>0.2&&wallRem<=prefs.xfade){ const nid=nextId(1); if(nid!=null&&!isStreamTrack(byId(nid))&&xfadeSkip!==curId+':'+nid) startCrossfade(nid,wallRem); }
     }
     const now=Date.now(); if(now-lastSave>1500){ lastSave=now; savePos(); }
   });
