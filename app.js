@@ -2896,12 +2896,14 @@ xfSel.value=String(prefs.xfade||0);
 xfSel.onchange=()=>{ prefs.xfade=clamp(+xfSel.value||0,0,12); savePrefs(); };
 
 const motTog=$('#motTog');
+// the device's "reduce motion" setting is the default until the user chooses in the app
+const motionOn=()=>prefs.motion!==undefined?prefs.motion!==false:!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
 function applyMotion(){
-  const on=prefs.motion!==false;
+  const on=motionOn();
   document.body.classList.toggle('no-motion',!on);
   motTog.setAttribute('aria-checked',on?'true':'false'); motTog.querySelector('.switch').classList.toggle('on',on);
 }
-motTog.onclick=()=>{ prefs.motion=prefs.motion===false; savePrefs(); applyMotion(); };
+motTog.onclick=()=>{ prefs.motion=!motionOn(); savePrefs(); applyMotion(); };
 function initGlue(){
   applyMotion();
   syncDevEqUI();
@@ -2960,5 +2962,50 @@ async function init(){
   if(last&&byId(last.id)){ const lt=byId(last.id); if(isStreamTrack(lt)) loadTrack(last.id,{play:false,pos:last.pos||0}); else primeLast(lt,last.pos||0); }
   else renderNow(null);
 }
+/* ---------- accessibility glue ---------- */
+(function(){
+  // 1) toggle buttons announce their state: aria-pressed mirrors the visual "on" class, aria-current marks the open tab
+  const TOGGLES='#shuf,#rep,#ab,#paramTog,#auto,#autoM,#libTabs button,#eqModes button,#rvPills button';
+  const mirror=el=>{
+    if(el.matches('#nav button')) el.setAttribute('aria-current',el.classList.contains('act')?'page':'false');
+    else if(el.matches(TOGGLES)) el.setAttribute('aria-pressed',el.classList.contains('on')?'true':'false');
+  };
+  const targets=()=>document.querySelectorAll(TOGGLES+',#nav button');
+  targets().forEach(mirror);
+  const mo=new MutationObserver(ms=>ms.forEach(m=>{ if(m.target.nodeType===1) mirror(m.target); }));
+  targets().forEach(el=>mo.observe(el,{attributes:true,attributeFilter:['class']}));
+  // pills that are rebuilt later are picked up on the next sync
+  new MutationObserver(()=>targets().forEach(el=>{ if(!el.__a11y){ el.__a11y=1; mo.observe(el,{attributes:true,attributeFilter:['class']}); mirror(el); } })).observe(document.body,{childList:true,subtree:true});
+  // 2) dialogs: focus moves in when one opens, Tab stays inside it, and focus returns to where it came from when it closes
+  const FOCUSABLE='button:not(:disabled):not([hidden]),input:not(:disabled):not([type=hidden]),select:not(:disabled),[href],[tabindex]:not([tabindex="-1"])';
+  const shown=d=>d.id==='pickModal'?!d.hidden:d.classList.contains('show');
+  const dlgs=['#modal','#pickModal','#menuWrap','#themeWrap','#qSheet'].map(s=>document.querySelector(s)).filter(Boolean);
+  const state=new Map();
+  const vis=e=>e.offsetParent!==null||e===document.activeElement;
+  dlgs.forEach(d=>{
+    state.set(d,{open:false,from:null});
+    new MutationObserver(()=>{
+      const st=state.get(d), on=shown(d);
+      if(on&&!st.open){
+        st.open=true; st.from=document.activeElement;
+        setTimeout(()=>{ if(!shown(d)||d.contains(document.activeElement)) return;
+          const f=[...d.querySelectorAll(FOCUSABLE)].filter(vis)[0]; if(f) f.focus(); },60);
+      } else if(!on&&st.open){
+        st.open=false; const f=st.from; st.from=null;
+        if(f&&f.isConnected&&f!==document.body&&f.offsetParent!==null) try{ f.focus({preventScroll:true}); }catch(e){}
+      }
+    }).observe(d,{attributes:true,attributeFilter:['class','hidden']});
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Tab') return;
+    const d=dlgs.slice().reverse().find(shown); if(!d) return;
+    const f=[...d.querySelectorAll(FOCUSABLE)].filter(vis); if(!f.length) return;
+    const first=f[0], last=f[f.length-1], a=document.activeElement;
+    if(!d.contains(a)){ e.preventDefault(); first.focus(); }
+    else if(e.shiftKey&&a===first){ e.preventDefault(); last.focus(); }
+    else if(!e.shiftKey&&a===last){ e.preventDefault(); first.focus(); }
+  });
+})();
+
 init();
 })();

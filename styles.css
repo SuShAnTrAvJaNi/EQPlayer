@@ -187,6 +187,10 @@ svg.s{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-l
 .swrow{display:grid;grid-template-columns:repeat(5,40px);justify-content:space-between;row-gap:12px}
 .mutebtn{background:none;border:0;box-shadow:none;padding:0;min-height:0;width:auto;color:inherit;display:inline-flex}
 .mutebtn.on{opacity:.45}
+.mutebtn{position:relative}
+.mutebtn::after{content:"";position:absolute;inset:-13px}   /* the 18px icon gets a 44px touch target */
+/* keyboard users always see where the focus is (the sliders and knobs have their own rings above) */
+button:focus-visible,select:focus-visible,[role=button]:focus-visible,[role=switch]:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #fff;outline-offset:2px;box-shadow:0 0 0 4px rgba(var(--rgb,255,255,255),.55)}
 #streamSec button.off,button.off{opacity:.35}
 .sw{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;border:2px solid var(--line2)}
 .sw.cur{border-color:#fff}
