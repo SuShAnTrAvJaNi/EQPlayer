@@ -39,5 +39,20 @@ const { launch, tone, runner } = require('./harness');
     assert.strictEqual(o.old, 3, 'existing preset replaced by the import');
     assert.ok(o.keys.includes('Mine (2)'), 'imported copy missing: ' + r);
   });
+  await t.test('the cover address cannot break out of url("...")', async () => {
+    const p = await h.page();
+    await p.ev('paintArt(\'http://127.0.0.1:9/a")b);c\\\\d.jpg\')');
+    const v = await p.ev('$("#art").style.backgroundImage');
+    assert.ok(/%22/.test(v) && !/a"\)b/.test(v), 'quote was not escaped: ' + v);
+    await p.ev('paintArt(null)');
+  });
+
+  await t.test('Settings can remove the downloaded AI model', async () => {
+    const p = await h.page();
+    await p.ev('caches.open("transformers-cache").then(c=>c.put("/m.bin",new Response("x")))');
+    assert.ok(await p.ev('caches.keys().then(k=>k.includes("transformers-cache"))'));
+    await p.ev('$("#lyrModelDel").click()'); await p.ev('mOk.click()'); await h.W(400);
+    assert.strictEqual(await p.ev('caches.keys().then(k=>k.includes("transformers-cache"))'), false);
+  });
   await h.close(); t.done();
 })();

@@ -1447,7 +1447,8 @@ function meshFrom(url){
   img.src=url;
 }
 function paintArt(url){
-  const v=url?'url("'+url+'")':'';
+  // the address goes inside url("..."): quotes, backslashes and line breaks are escaped so a odd address cannot end it early
+  const v=url?'url("'+String(url).replace(/["\\\n\r]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase().padStart(2,'0'))+'")':'';
   ['#art','#art2','#miniArt'].forEach(sel=>{ const el=$(sel); el.style.backgroundImage=v; });
   $('#art').textContent=url?'':'♪';
   $('#miniArt').textContent=url?'':'♪';
@@ -2397,6 +2398,15 @@ lyrBtn.onclick=()=>{
   if(lyr.open&&lyr.retry) lyrRetryNow();   // reopening is the natural moment to try again after being offline
 };
 lyrRetry.onclick=lyrRetryNow;
+$('#lyrModelDel').onclick=()=>showModal({title:'Remove AI model',text:'Delete the downloaded Whisper model from this browser? It is downloaded again the next time the AI fallback needs it.',ok:'Remove',danger:true,onOk:async()=>{
+  try{
+    if(!window.caches) return toast('Nothing to remove');
+    const names=(await caches.keys()).filter(k=>/transformers/i.test(k));
+    for(const n of names) await caches.delete(n);
+    toast(names.length?'AI model removed':'No AI model is stored');
+    updateStorage();
+  }catch(e){ toast('Could not remove the model'); }
+}});
 ['wheel','touchmove'].forEach(ev=>lyrScroll.addEventListener(ev,()=>{ if(!lyr.synced) return; lyr.manual=true; lyrSync.hidden=false; },{passive:true}));
 lyrSync.onclick=()=>{ lyr.manual=false; lyrSync.hidden=true; lyrTick(true); };
 $('#lyrTog').onclick=()=>setLyricsOn(!lyrCfg.on);

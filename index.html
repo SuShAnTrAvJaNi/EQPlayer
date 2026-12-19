@@ -230,6 +230,7 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
   <div class="msec glass-sec"><span class="lab">Lyrics</span>
     <button class="mrow sw-row" id="lyrTog" role="switch" aria-checked="false"><span>Show lyrics</span><i class="switch"></i></button>
     <button class="mrow sw-row" id="lyrAi" role="switch" aria-checked="false"><span>AI fallback<small>on-device transcription; downloads a model and can be heavy on iPhone memory</small></span><i class="switch"></i></button>
+    <button class="mrow" id="lyrModelDel"><span>Remove downloaded AI model<small>frees about 45 MB; it downloads again if you use the AI fallback</small></span></button>
     <div class="note2">Lyrics come from the file's tags, a paired .lrc file, or LRCLIB. The AI fallback runs Whisper locally in a background worker and downloads its model once.</div>
   </div>
   <div class="msec glass-sec" id="streamSec"><span class="lab">Import / Connect Streaming Services</span>

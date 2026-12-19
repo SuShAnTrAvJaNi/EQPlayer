@@ -19,6 +19,7 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `sw.js` | Service worker: offline cache, update prompt |
 | `manifest.json`, `icon-*.png` | Home Screen install |
 | `tests/engine.test.js` | Node unit tests: lyrics parsers and matcher, AutoEQ and preset import, ReplayGain, folder navigation |
+| `tests/streaming.test.js` | Node tests for the Spotify / Apple Music providers against fake back ends |
 | `tests/e2e/` | Browser regression tests (Playwright + Chrome) with a small harness |
 
 ## Run it
@@ -47,18 +48,22 @@ Streamed tracks play through Spotify's or Apple's own player, so the EQ does not
 Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup is:
 
 1. Lyrics embedded in the MP3 (ID3 `SYLT` or `USLT`), or a `.lrc` file added with the MP3.
-2. LRCLIB, matched by title and artist.
+2. LRCLIB, matched by title, artist, album and length; of several matches the recording whose length is closest to yours is used.
 3. Whisper, only if the AI option is on. The model downloads once (about 40–45 MB for `Xenova/whisper-tiny.en`, quantised) and is then kept in the browser's Cache Storage, so it runs offline.
 
 ## Tests
 
+    npm run lint      # syntax-checks every .js file (new files are picked up automatically)
     npm test          # fast Node unit tests (no dependencies)
     npm install       # once, for the browser tests
     npm run test:e2e  # browser regression tests; needs Chrome (set CHROME_PATH if it is not in a standard place)
 
-The e2e tests run the real app in headless Chrome with generated audio files and a stubbed LRCLIB; they cover the service worker caches and the lyrics view. Spotify and Apple playback, real LRCLIB calls and Whisper speed need a real device and account.
+The e2e tests run the real app in headless Chrome with generated audio files and a stubbed LRCLIB. They cover the service worker caches, the lyrics view and parsers, crossfade, queue and shuffle, settings and presets, the EQ/DSP chain, streaming playback logic (with the providers faked) and accessibility. Real Spotify and Apple playback, real LRCLIB calls and Whisper speed need a real device and account.
 
 ## Notes
 
 - Reset (in the EQ panel) resets the EQ settings only. Use Clear all in the library to remove songs.
+- ReplayGain: Auto uses the value in the file's tag and measures only songs without one; Always Scan uses the app's own measurement (average level, not true LUFS). The tag value is never overwritten.
+- Saving or importing an EQ preset never silently replaces one with the same name.
+- Settings → Lyrics has a button that removes the downloaded Whisper model from the browser.
 - The audio output picker works where the browser supports `setSinkId` (Chrome, Edge, Android). On iPhone and iPad, use AirPlay from Control Center.

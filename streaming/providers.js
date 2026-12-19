@@ -283,7 +283,7 @@
   async function spotifyPlayer() {
     if (sp.player && sp.deviceId) return;
     if (!sp.ready) {
-      if (sp.player) { try { sp.player.disconnect(); } catch (e) { /* already gone */ } sp.player = null; }
+      if (sp.player) { try { sp.player.disconnect(); } catch (e) { /* already gone */ } sp.player = null; sp.last = null; }
       sp.ready = (async () => {
         await loadSpotifySdk();
         return new Promise((resolve, reject) => {
@@ -509,7 +509,7 @@
       if (provider === 'spotify') {
         delete a.spotify;
         if (sp.player) { try { sp.player.disconnect(); } catch (e) { /* ignore */ } }
-        sp.player = null; sp.deviceId = null; sp.ready = null;
+        sp.player = null; sp.deviceId = null; sp.ready = null; sp.last = null;
       } else if (provider === 'apple') {
         delete a.apple;
         if (am && am.unauthorize) { try { am.unauthorize(); } catch (e) { /* ignore */ } }
@@ -520,7 +520,8 @@
       return provider === 'spotify' ? spotifyImport(opts) : appleImport(opts);
     },
     play(track, positionSec) {
-      if (track.source === 'spotify') return spotifyPlay(track, positionSec);
+      // a new play request starts a new story: the previous song's last state must not be read as this one's "ended"
+      if (track.source === 'spotify') { sp.last = null; return spotifyPlay(track, positionSec); }
       if (track.source === 'apple_music') return applePlay(track, positionSec);
       return Promise.reject(new StreamError('unknown', 'Unknown streaming source.'));
     },
