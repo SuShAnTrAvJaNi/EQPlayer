@@ -1618,6 +1618,7 @@ function setMediaSession(t){
 }
 function stopCurrent(){
   loadToken++; cancelCrossfade(); releasePeek(); if(SX.active()) SX.stop();
+  document.body.classList.remove('stream-dsp');   // otherwise the EQ stays greyed out and locked with nothing playing
   decks.forEach(d=>{ d.pause(); d.removeAttribute('src'); d.load(); });
   lyrCancel(); lyrSetLines([],false); lyrShow('');
   if(curUrl){URL.revokeObjectURL(curUrl);curUrl=null;}
@@ -2147,7 +2148,7 @@ const SP_=window.StreamingProviders||{
   disconnect(){},
   importLibrary(){return Promise.reject(new Error('Streaming is unavailable.'));},
   play(){return Promise.reject(new Error('Streaming is unavailable.'));},
-  pause(){}, resume(){}, seek(){}, setVolume(){}, stop(){}
+  pause(){}, resume(){}, seek(){}, setVolume(){}, stop(){}, isReady(){return false;}
 };
 const lyrCfg={on:ls.get('eqp-lyrics-on',false)===true, ai:ls.get('eqp-lyrics-ai',false)===true};
 let settingsSeen=ls.get('eqp-settings-seen',false)===true;
@@ -2352,7 +2353,7 @@ lyrInner.addEventListener('click',e=>{
 function syncStreamUI(){
   const s=SP_.status();
   $('#spS').textContent=!s.spotify.configured?'Enter the client ID below':s.spotify.connected?'Connected · tap to sign out':'Not connected';
-  $('#amS').textContent=!s.apple.configured?'Enter the token below':s.apple.connected?'Connected · tap to sign out':'Not connected';
+  $('#amS').textContent=!s.apple.configured?'Enter the token below':s.apple.tokenProblem==='expired'?'Token expired · enter a new one':s.apple.tokenProblem==='invalid'?'Token is not valid':s.apple.connected?'Connected · tap to sign out':'Not connected';
   // aria-disabled instead of disabled, so a tap still gives feedback
   [['#spImp',s.spotify.connected,'Connect Spotify first'],['#amImp',s.apple.connected,'Connect Apple Music first']].forEach(([sel,ok,msg])=>{
     const b=$(sel); b.classList.toggle('off',!ok); b.setAttribute('aria-disabled',ok?'false':'true'); b.dataset.hint=msg;
@@ -2360,7 +2361,7 @@ function syncStreamUI(){
 }
 function askDisconnect(p){
   const name=p==='spotify'?'Spotify':'Apple Music';
-  showModal({title:'Sign out of '+name,text:'Imported '+name+' tracks stay in your library, but you will need to sign in again to play them.',ok:'Sign out',danger:true,onOk:()=>{ SP_.disconnect(p); syncStreamUI(); toast(name+' signed out'); }});
+  showModal({title:'Sign out of '+name,text:'Imported '+name+' tracks stay in your library, but you will need to sign in again to play them.',ok:'Sign out',danger:true,onOk:()=>{ if(SX.active()&&SX.source()===(p==='spotify'?'spotify':'apple_music')){ SX.stop(); playBtn.innerHTML=ICON.play; markCurrent(); } SP_.disconnect(p); syncStreamUI(); toast(name+' signed out'); }});
 }
 $('#spBtn').onclick=()=>{
   if(SP_.status().spotify.connected) askDisconnect('spotify');
@@ -2371,13 +2372,15 @@ $('#amBtn').onclick=()=>{
   else SP_.appleConnect().then(()=>{ syncStreamUI(); toast('Apple Music connected'); }).catch(e=>toast(e.message||'Apple Music sign-in failed',4200));
 };
 async function addStreamRecords(recs){
-  let added=0, dup=0;
+  let added=0, dup=0, failed=0;
+  const have=new Set(lib.filter(isStreamTrack).map(x=>x.source+'|'+x.ext));   // a Set: thousands of imported songs times thousands of library rows is slow
   for(const r of recs){
-    if(lib.some(x=>x.source===r.source&&x.ext===r.ext)){ dup++; continue; }
-    try{ r.id=await store.add(r,null,null); lib.push(r); added++; }catch(e){ break; }
+    const k=r.source+'|'+r.ext;
+    if(have.has(k)){ dup++; continue; }
+    try{ r.id=await store.add(r,null,null); lib.push(r); have.add(k); added++; }catch(e){ failed=recs.length-added-dup; break; }
   }
   syncQueue(); renderList(); updateStorage();
-  return {added,dup};
+  return {added,dup,failed};
 }
 async function streamImport(p){
   const btn=p==='spotify'?$('#spImp'):$('#amImp');
@@ -2385,7 +2388,7 @@ async function streamImport(p){
   try{
     const r=await SP_.importLibrary(p,{onProgress:m=>toast(m,1600)});
     const res=await addStreamRecords(r.records);
-    toast('Imported '+res.added+' track'+(res.added===1?'':'s')+(res.dup?' · '+res.dup+' already here':'')+(r.skipped?' · '+r.skipped+' playlist'+(r.skipped===1?'':'s')+' skipped':''),4800);
+    toast('Imported '+res.added+' track'+(res.added===1?'':'s')+(res.dup?' · '+res.dup+' already here':'')+(r.skipped?' · '+r.skipped+' playlist'+(r.skipped===1?'':'s')+' skipped':'')+(res.failed?' · '+res.failed+' could not be saved (storage full?)':''),4800);
   }catch(e){ toast(e.message||'Import failed',4200); }
   finally{ syncStreamUI(); }
 }
@@ -2399,11 +2402,13 @@ function handleStreamRedirect(){
 
 // Adapter: keeps the position and play state of the streamed track. Transport buttons use this when a streamed track is loaded.
 const SX=(function(){
-  let cur=null, playing=false, pos=0, dur=0, ts=0;
+  let cur=null, playing=false, pos=0, dur=0, ts=0, started=false;   // started: this session has told the provider to play cur
   const nowPos=()=>playing?pos+(Date.now()-ts)/1000:pos;
+  const volNow=()=>prefs.muted?0:prefs.vol;
   function freeze(){ pos=nowPos(); ts=Date.now(); }
   function endStream(){
-    cur=null; playing=false;
+    const was=cur; cur=null; playing=false; started=false;
+    if(was&&prefs.repeat===2){ api.play(was,0); return; }   // repeat one
     const next=nextId(1);
     if(next!=null) loadTrack(next,{play:true});
     else { playBtn.innerHTML=ICON.play; markCurrent(); }
@@ -2411,7 +2416,7 @@ const SX=(function(){
   SP_.on('state',s=>{
     if(!cur||s.source!==cur.source) return;
     const key=cur.uri||cur.ext;
-    if(s.uri&&key&&s.uri!==key) return;
+    if(s.uri&&key&&s.uri!==key&&s.linked!==key) return;
     if(s.ended){ endStream(); return; }
     const was=playing;
     playing=!s.paused; pos=s.position||0; ts=s.ts||Date.now();
@@ -2430,26 +2435,31 @@ const SX=(function(){
   }
   function doResume(){
     if(!cur||playing) return;
+    // After a page reload (restored song) or a dropped player there is nothing to resume yet: start the song itself.
+    if(!started||!SP_.isReady(cur.source)){ playBtn.innerHTML=ICON.pause; markCurrent(); api.play(cur,nowPos()); return; }
     ts=Date.now(); playing=true; playBtn.innerHTML=ICON.pause;
     SP_.resume(cur.source); markCurrent();
   }
-  return {
+  const api={
     active:()=>!!cur,
     isPlaying:()=>!!cur&&playing,
     position:()=>cur?nowPos():0,
     duration:()=>dur,
-    prime(t,sec){ cur=t; playing=false; pos=sec||0; ts=Date.now(); dur=t.duration||0; },
+    prime(t,sec){ cur=t; playing=false; started=false; pos=sec||0; ts=Date.now(); dur=t.duration||0; },
     async play(t,sec){
-      cur=t; playing=false; pos=sec||0; ts=Date.now(); dur=t.duration||0;
+      cur=t; playing=false; started=true; pos=sec||0; ts=Date.now(); dur=t.duration||0;
+      SP_.setVolume(volNow());   // the player starts at the app's volume, not at 100%
       try{ await SP_.play(t,sec||0); }
-      catch(e){ playing=false; playBtn.innerHTML=ICON.play; markCurrent(); toast(e.message||'Could not play this track',4200); }
+      catch(e){ if(cur!==t) return; playing=false; started=false; playBtn.innerHTML=ICON.play; markCurrent(); toast(e.message||'Could not play this track',4200); }
     },
     toggle(){ if(playing) doPause(); else doResume(); },
     pause:doPause,
     seek(sec){ pos=sec; ts=Date.now(); if(cur) SP_.seek(cur.source,sec); },
     setVolume(v){ SP_.setVolume(v); },
-    stop(){ if(cur) SP_.stop(cur.source); cur=null; playing=false; pos=0; dur=0; }
+    stop(){ if(cur) SP_.stop(cur.source); cur=null; playing=false; started=false; pos=0; dur=0; },
+    source:()=>cur&&cur.source
   };
+  return api;
 })();
 
 async function loadStreamTrack(t,opts){

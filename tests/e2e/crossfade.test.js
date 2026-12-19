@@ -37,7 +37,7 @@ const { launch, tone, runner } = require('./harness');
 
   await t.test('pausing while the incoming song is still starting does not start it', async () => {
     const p = await start();
-    await p.ev(`(()=>{ const d=decks[1-activeDeck], pl=d.play.bind(d); d.play=()=>new Promise(r=>setTimeout(()=>r(pl()),2500)); })()`);
+    await p.ev(`(()=>{ const d=decks[1-activeDeck], pl=d.play.bind(d); d.play=()=>{ const pr=pl(); return new Promise(r=>setTimeout(()=>r(pr),2500)); }; })()`);
     await p.ev('void startCrossfade(lib[1].id,3)');
     await p.ev('playBtn.click()'); await h.W(3500);
     assert.strictEqual(await p.ev('curId===lib[0].id'), true, 'switched songs although paused');

@@ -18,7 +18,15 @@
     Object.assign(CFG, g.EQP_CONFIG || {}, saved);
   }
   loadCfg();
-  if (g.addEventListener) g.addEventListener('eqp-config-changed', loadCfg);
+  // Saving a different Spotify client ID or Apple token must not keep using the old one: Spotify's saved sign-in belongs
+  // to the old client ID, and MusicKit is configured once with the token it first saw.
+  function onCfgChanged() {
+    const before = { sp: CFG.VITE_SPOTIFY_CLIENT_ID, am: CFG.VITE_APPLE_MUSIC_DEVELOPER_TOKEN };
+    loadCfg();
+    if (!isPlaceholder(before.sp) && before.sp !== CFG.VITE_SPOTIFY_CLIENT_ID) api.disconnect('spotify');
+    if (!isPlaceholder(before.am) && before.am !== CFG.VITE_APPLE_MUSIC_DEVELOPER_TOKEN) { am = null; amReady = null; }
+  }
+  if (g.addEventListener) g.addEventListener('eqp-config-changed', onCfgChanged);
   const KEY = 'eqp-stream-auth-v1';
   const SPOTIFY_API = 'https://api.spotify.com/v1';
   const SPOTIFY_ACCOUNTS = 'https://accounts.spotify.com';
@@ -46,6 +54,16 @@
   const isPlaceholder = (v) => !v || /^YOUR_/i.test(v);
   const spotifyConfigured = () => !isPlaceholder(CFG.VITE_SPOTIFY_CLIENT_ID);
   const appleConfigured = () => !isPlaceholder(CFG.VITE_APPLE_MUSIC_DEVELOPER_TOKEN);
+  // Developer tokens are JWTs that expire (at most 6 months). Apple's errors for an expired token are cryptic, so check it here.
+  function appleTokenState() {
+    const parts = String(CFG.VITE_APPLE_MUSIC_DEVELOPER_TOKEN || '').trim().split('.');
+    if (parts.length !== 3) return 'invalid';
+    try {
+      const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
+      if (typeof payload.exp === 'number' && payload.exp * 1000 < Date.now() + 60000) return 'expired';
+      return 'ok';
+    } catch (e) { return 'invalid'; }
+  }
 
   /* ================= Spotify ================= */
   const b64url = (bytes) => {
@@ -128,11 +146,16 @@
     return { ok: true, msg: 'Spotify connected' };
   }
 
-  async function spGet(pathOrUrl, retried) {
+  async function spGet(pathOrUrl, retried, waited) {
     const tok = await spotifyToken();
     const url = /^https?:/.test(pathOrUrl) ? pathOrUrl : SPOTIFY_API + pathOrUrl;
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tok } });
-    if (r.status === 401 && !retried) { await spotifyToken(true); return spGet(pathOrUrl, true); }
+    if (r.status === 401 && !retried) { await spotifyToken(true); return spGet(pathOrUrl, true, waited); }
+    // a short rate limit in the middle of a big import is waited out instead of throwing the whole import away
+    if (r.status === 429 && (waited || 0) < 3 && Math.ceil(+r.headers.get('Retry-After') || 5) <= 15) {
+      await new Promise((res) => setTimeout(res, Math.ceil(+r.headers.get('Retry-After') || 5) * 1000));
+      return spGet(pathOrUrl, retried, (waited || 0) + 1);
+    }
     if (r.status === 403) throw new StreamError('forbidden', 'Spotify refused this request (403). The playlist may be private or not shared with your account.');
     if (r.status === 429) { const wait = Math.ceil(+r.headers.get('Retry-After') || 60); throw new StreamError('rate_limited', 'Spotify is rate-limiting requests. Try again in ' + wait + ' seconds.'); }
     if (!r.ok) throw new StreamError('api', 'Spotify request failed (' + r.status + ').');
@@ -211,7 +234,7 @@
   }
 
   /* ----- Spotify Web Playback SDK ----- */
-  const sp = { player: null, deviceId: null, ready: null, sdk: null, last: null };
+  const sp = { player: null, deviceId: null, ready: null, sdk: null, last: null, vol: 1 };
 
   function loadSpotifySdk() {
     if (g.Spotify) return Promise.resolve();
@@ -246,6 +269,7 @@
     const s = {
       source: 'spotify',
       uri: cur.uri,
+      linked: (cur.linked_from && cur.linked_from.uri) || '',   // the saved track's own uri when Spotify relinked it to another release
       paused: !!st.paused,
       position: (st.position || 0) / 1000,
       duration: (st.duration || 0) / 1000,
@@ -265,7 +289,7 @@
         return new Promise((resolve, reject) => {
           const p = new g.Spotify.Player({
             name: 'EQ Player',
-            volume: 1,
+            volume: sp.vol,   // the app's volume, not always 100%
             getOAuthToken: (cb) => spotifyToken().then(cb, () => cb(''))
           });
           sp.player = p;
@@ -344,6 +368,9 @@
 
   async function appleInstance() {
     if (!appleConfigured()) throw new StreamError('not_configured', 'Enter your Apple Music developer token in Settings first.');
+    const ts = appleTokenState();
+    if (ts === 'expired') throw new StreamError('token_expired', 'Your Apple Music developer token has expired. Create a new one and enter it in Settings.');
+    if (ts === 'invalid') throw new StreamError('token_invalid', 'The Apple Music developer token in Settings is not a valid token (it should have three parts separated by dots).');
     if (am) return am;
     if (!amReady) {
       amReady = loadMusicKit().then(() => {
@@ -352,6 +379,7 @@
           app: { name: 'EQ Player', build: '1.0.0' }
         });
         am = g.MusicKit.getInstance();
+        try { am.volume = sp.vol; } catch (e) { /* older builds */ }
         const K = g.MusicKit.Events;
         am.addEventListener(K.playbackStateDidChange, onAppleState);
         am.addEventListener(K.playbackTimeDidChange, onAppleState);
@@ -401,22 +429,41 @@
     }
     const records = [];
     const seen = new Set();
+    const take = (j) => {
+      for (const s of j.data || []) {
+        if (s.type !== 'library-songs' && s.type !== 'songs') continue;
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        records.push(appleRecord(s));
+      }
+    };
+    // songs added to the library without being in any playlist
+    onProgress('Library songs');
+    let ln = '/v1/me/library/songs?limit=100';
+    while (ln) {
+      const j = await mk.api.music(ln);
+      take(j);
+      ln = j.next || null;
+    }
+    let skipped = 0;
     for (let i = 0; i < lists.length; i++) {
       const p = lists[i];
       onProgress('Playlist ' + (i + 1) + ' of ' + lists.length + ': ' + ((p.attributes && p.attributes.name) || ''));
       let n = '/v1/me/library/playlists/' + p.id + '/tracks?limit=100';
-      while (n) {
-        const j = await mk.api.music(n);
-        for (const s of j.data || []) {
-          if (s.type !== 'library-songs' && s.type !== 'songs') continue;
-          if (seen.has(s.id)) continue;
-          seen.add(s.id);
-          records.push(appleRecord(s));
+      try {
+        while (n) {
+          const j = await mk.api.music(n);
+          take(j);
+          n = j.next || null;
         }
-        n = j.next || null;
+      } catch (err) {
+        // an empty or unavailable playlist answers 404/403 for its tracks: skip it instead of losing the whole import
+        const st = Number(err && (err.status || (err.response && err.response.status)));
+        if (st === 404 || st === 403 || /\b(404|403)\b/.test(String(err && err.message))) skipped++;
+        else throw err;
       }
     }
-    return { records, skipped: 0, playlists: lists.length };
+    return { records, skipped, playlists: lists.length };
   }
 
   async function applePlay(track, positionSec) {
@@ -445,8 +492,14 @@
       const a = readAuth();
       return {
         spotify: { configured: spotifyConfigured(), connected: !!(a.spotify && a.spotify.refresh) },
-        apple: { configured: appleConfigured(), connected: !!(a.apple && a.apple.connected) }
+        apple: { configured: appleConfigured(), connected: !!(a.apple && a.apple.connected), tokenProblem: appleConfigured() ? (appleTokenState() === 'ok' ? '' : appleTokenState()) : '' }
       };
+    },
+    // true when this session already has a live player for the source (false after a page reload or a dropped device)
+    isReady(source) {
+      if (source === 'spotify') return !!(sp.player && sp.deviceId);
+      if (source === 'apple_music') return !!am;
+      return false;
     },
     spotifyLogin,
     handleRedirect,
@@ -483,7 +536,11 @@
       if (source === 'spotify' && sp.player) return sp.player.seek(Math.round(sec * 1000));
       if (source === 'apple_music' && am) return am.seekToTime(sec);
     },
-    setVolume(v) { if (sp.player) sp.player.setVolume(v); },
+    setVolume(v) {
+      sp.vol = Math.max(0, Math.min(1, +v || 0));
+      if (sp.player) { try { sp.player.setVolume(sp.vol); } catch (e) { /* not connected yet */ } }
+      if (am) { try { am.volume = sp.vol; } catch (e) { /* ignore */ } }
+    },
     stop(source) { return api.pause(source); }
   };
 
