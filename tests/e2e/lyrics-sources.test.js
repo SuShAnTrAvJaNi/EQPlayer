@@ -53,21 +53,6 @@ const openLyrics = (p) => p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyr
     assert.ok(Math.abs(r[0][1] - 24) < 0.01, 'line is at ' + r[0][1] + ' s instead of 24 s (wrong sample rate)');
   });
 
-  await t.test('the Earlier/Later buttons shift lyrics for that song and are remembered', async () => {
-    const p = await h.page();
-    await p.add([tone('a.mp3'), lrc('a.lrc', 'A')]);
-    await p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyrUI();lyrRequest(lib[0],null);lyrEnsure()'); await h.W(800);
-    assert.ok(await p.locator('#lyrAdj').isVisible(), 'timing control not shown');
-    await p.locator('#lyrLater').click(); await p.locator('#lyrLater').click();
-    assert.strictEqual(await p.ev('lib[0].lrcShift'), 0.5);
-    assert.match(await p.locator('#lyrShiftVal').textContent(), /\+0\.5s/);
-    await h.W(400);
-    await p.reload(); await h.W(1500);
-    assert.strictEqual(await p.ev('lib[0].lrcShift'), 0.5, 'not saved');
-    await p.ev('lyrShift(0)');
-    assert.strictEqual(await p.ev('lib[0].lrcShift'), undefined);
-  });
-
   await t.test('after a failed (offline) lookup, Try again and reopening both retry', async () => {
     const p = await h.page(); let online = false, n = 0;
     await p.route('https://lrclib.net/**', (r) => {

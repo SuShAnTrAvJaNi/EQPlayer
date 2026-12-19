@@ -2158,24 +2158,11 @@ function markSettingsSeen(){
 }
 
 /* ----- lyrics view ----- */
-const lyrAdj=$('#lyrAdj'), lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
+const lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
 const lyr={open:false,id:0,ac:null,req:null,pend:null,retry:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
-function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; lyrAdjUI(); }
-function lyrAdjUI(){
-  const on=lyr.open&&lyr.synced&&lyr.lines.length>0&&lyrMsg.hidden;
-  lyrAdj.hidden=!on;
-  const v=(lyr.cur&&lyr.cur.lrcShift)||0;
-  $('#lyrShiftVal').textContent=(v>0?'+':'')+v+'s';
-}
-function lyrShift(delta){
-  const t=lyr.cur; if(!t) return;
-  const v=delta===0?0:Math.max(-10,Math.min(10,Math.round(((t.lrcShift||0)+delta)*100)/100));
-  if(v) t.lrcShift=v; else delete t.lrcShift;
-  store.putTrack(t).catch(()=>{});
-  lyrAdjUI(); lyrTick(true);
-}
+function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; }
 function lyrSetLines(lines,synced){
-  lyr.lines=lines; lyr.synced=synced; lyr.idx=-1; lyrAdjUI();
+  lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
   // lines with the same timestamp form one block (e.g. original + translation); the first line of the block is the sync target
   lyr.grp=lines.map((l,i)=>(synced&&i>0&&lines[i-1].t===l.t)?null:i);
   for(let i=0;i<lines.length;i++) if(lyr.grp[i]===null) lyr.grp[i]=lyr.grp[i-1];
@@ -2206,12 +2193,11 @@ function lyrCenter(el,smooth){
   lyrScroll.scrollTo({top:Math.max(0,top),behavior:smooth?'smooth':'auto'});
 }
 // Highlights the active line. Runs from the frame loop while playing, so it costs one binary search per frame.
-// The time that is being HEARD, in the lyrics' own timeline: the audio clock runs ahead of the speakers by the output
-// latency (large on Bluetooth), and the per-song Earlier/Later correction fixes recordings whose timing differs.
+// The time that is being HEARD: the audio clock runs ahead of the speakers by the output latency (large on Bluetooth).
 function lyrClock(){
   let t=nowTime();
   if(!curIsStream()){ const ol=ac.outputLatency; if(ol>0&&ol<1) t-=ol; }
-  return t-((lyr.cur&&lyr.cur.lrcShift)||0);
+  return t;
 }
 function lyrTick(force){
   if(!lyr.synced||!lyr.lines.length||(!lyr.open&&!force)) return;
@@ -2282,7 +2268,7 @@ function syncLyrUI(){
   if(!lyrCfg.on) lyr.open=false;
   lyrBtn.classList.toggle('on',lyr.open); lyrBtn.setAttribute('aria-pressed',lyr.open?'true':'false');
   if(!lyr.open) lyrSync.hidden=true;
-  lyrWrap.hidden=!lyr.open; lyrAdjUI();
+  lyrWrap.hidden=!lyr.open;
   stage.classList.toggle('lyr-on',lyr.open);
   if(lyr.open&&curId==null) lyrShow('No track loaded');   // otherwise the lyrics card is a blank void
 }
@@ -2331,9 +2317,6 @@ lyrBtn.onclick=()=>{
   if(lyr.open&&lyr.retry) lyrRetryNow();   // reopening is the natural moment to try again after being offline
 };
 lyrRetry.onclick=lyrRetryNow;
-$('#lyrEarlier').onclick=()=>lyrShift(-0.25);
-$('#lyrLater').onclick=()=>lyrShift(0.25);
-$('#lyrShiftVal').onclick=()=>lyrShift(0);
 ['wheel','touchmove'].forEach(ev=>lyrScroll.addEventListener(ev,()=>{ if(!lyr.synced) return; lyr.manual=true; lyrSync.hidden=false; },{passive:true}));
 lyrSync.onclick=()=>{ lyr.manual=false; lyrSync.hidden=true; lyrTick(true); };
 $('#lyrTog').onclick=()=>setLyricsOn(!lyrCfg.on);
