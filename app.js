@@ -2862,10 +2862,21 @@ document.addEventListener('keydown',e=>{
   const t=e.target;
   if(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(t.tagName)||(t.closest&&t.closest('[role=slider],[role=switch]'))) return;
   if(modal.classList.contains('show')||$('#themeWrap').classList.contains('show')||!pickModal.hidden) return;
-  if(e.key===' '||e.code==='Space'){ e.preventDefault(); playBtn.click(); }
-  else if(e.shiftKey&&e.key==='ArrowRight'){ e.preventDefault(); $('#next').click(); }
-  else if(e.shiftKey&&e.key==='ArrowLeft'){ e.preventDefault(); $('#prev').click(); }
-  else if(e.key==='m'||e.key==='M'){ e.preventDefault(); $('#muteBtn').click(); }
+  const k=e.key, lo=k.length===1?k.toLowerCase():k;
+  const vol_=d=>{ vol.value=clamp(+vol.value+d,0,1); vol.oninput(); toast('Volume '+Math.round(+vol.value*100)+'%',900); };
+  if(k===' '||e.code==='Space'){ e.preventDefault(); playBtn.click(); }
+  else if(e.shiftKey&&k==='ArrowRight'||lo==='n'){ e.preventDefault(); $('#next').click(); }
+  else if(e.shiftKey&&k==='ArrowLeft'||lo==='p'){ e.preventDefault(); $('#prev').click(); }
+  else if(k==='ArrowRight'){ e.preventDefault(); if(curId!=null) seekTo(nowTime()+5); }
+  else if(k==='ArrowLeft'){ e.preventDefault(); if(curId!=null) seekTo(nowTime()-5); }
+  else if(k==='ArrowUp'){ e.preventDefault(); vol_(0.05); }
+  else if(k==='ArrowDown'){ e.preventDefault(); vol_(-0.05); }
+  else if(lo==='m'){ e.preventDefault(); $('#muteBtn').click(); }
+  else if(lo==='s'){ e.preventDefault(); shufBtn.click(); toast('Shuffle '+(prefs.shuffle?'on':'off'),900); }
+  else if(lo==='r'){ e.preventDefault(); repBtn.click(); toast(['Repeat off','Repeat all','Repeat one'][prefs.repeat],900); }
+  else if(lo==='l'){ e.preventDefault(); lyrBtn.click(); }
+  else if(lo==='f'){ e.preventDefault(); $('#favBtn').click(); }
+  else if(k==='?'){ e.preventDefault(); showModal({title:'Keyboard shortcuts',text:'Space play/pause · ← → seek 5 s · ↑ ↓ volume · N / Shift+→ next · P / Shift+← previous · M mute · S shuffle · R repeat · L lyrics · F favourite · Esc close',ok:'Close'}); }
 });
 
 function initShell(){
