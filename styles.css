@@ -291,6 +291,7 @@ body.stream-dsp #sEq .eqstrip{opacity:.45}
 #lyrInner{display:flex;flex-direction:column;gap:4px}
 .lyl{border-radius:10px;cursor:pointer}
 .lyl.plain{color:rgba(255,255,255,.85);cursor:default}
+#lyrSrc{position:absolute;left:12px;bottom:8px;max-width:calc(100% - 100px);padding:3px 9px;border-radius:999px;font-size:11px;color:var(--mut);background:rgba(28,28,32,.5);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #lyrMsg{margin:auto;padding:24px;text-align:center;color:var(--mut);font-weight:650}
 #toast{background:rgba(36,36,36,.84);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 @media (prefers-reduced-motion:reduce){.lyl,.switch,.switch::after,.dot{transition:none!important;animation:none!important}}

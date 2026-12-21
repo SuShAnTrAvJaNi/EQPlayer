@@ -25,7 +25,7 @@
 
   const abortError = () => { const e = new Error('aborted'); e.name = 'AbortError'; return e; };
   const throwIfAborted = (sig) => { if (sig && sig.aborted) throw abortError(); };
-  const ok = (kind, lines, source) => ({ kind, lines, source });
+  const ok = (kind, lines, source, info) => ({ kind, lines, source, info: info || null });
   const none = () => ({ kind: 'none', lines: [], source: null });
   const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -261,13 +261,14 @@
       rec = pickBest(Array.isArray(list) ? list : [], meta.duration);
     }
     if (!rec) return null;
+    const info = { title: rec.trackName || '', artist: rec.artistName || '', album: rec.albumName || '', duration: rec.duration || 0 };
     if (rec.syncedLyrics) {
       const lines = parseLrc(rec.syncedLyrics);
-      if (lines.length) return { kind: 'synced', lines };
+      if (lines.length) return { kind: 'synced', lines, info };
     }
     if (rec.plainLyrics) {
       const lines = parsePlain(rec.plainLyrics);
-      if (lines.length) return { kind: 'plain', lines };
+      if (lines.length) return { kind: 'plain', lines, info };
     }
     return null;
   }
@@ -328,7 +329,7 @@
       return null;                                         // network trouble: do not cache a miss
     }
     if (!res) { await cache.put(key, { found: false, ts: Date.now() }); return null; }
-    const rec = { found: true, ts: Date.now(), kind: res.kind, lines: res.lines };
+    const rec = { found: true, ts: Date.now(), kind: res.kind, lines: res.lines, info: res.info };
     await cache.put(key, rec);
     return rec;
   }
@@ -502,7 +503,7 @@
         duration: opts.duration || track.duration || 0
       }, sig);
       throwIfAborted(sig);
-      if (hit) return ok(hit.kind, hit.lines, 'lrclib');
+      if (hit) return ok(hit.kind, hit.lines, 'lrclib', hit.info);
     }
 
     // Tier 3: optional local transcription (needs the file bytes, so never for streams)

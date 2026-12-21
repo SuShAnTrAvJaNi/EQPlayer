@@ -2239,11 +2239,12 @@ function markSettingsSeen(){
 }
 
 /* ----- lyrics view ----- */
-const lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
+const lyrSrc=$('#lyrSrc'), lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
 const lyr={open:false,id:0,ac:null,req:null,pend:null,retry:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
-function lyrShow(msg){ lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; }
+function lyrShow(msg){ if(msg) lyrSrc.hidden=true; lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; }
 function lyrSetLines(lines,synced){
   lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
+  if(!lines.length) lyrSrc.hidden=true;
   // lines with the same timestamp form one block (e.g. original + translation); the first line of the block is the sync target
   lyr.grp=lines.map((l,i)=>(synced&&i>0&&lines[i-1].t===l.t)?null:i);
   for(let i=0;i<lines.length;i++) if(lyr.grp[i]===null) lyr.grp[i]=lyr.grp[i-1];
@@ -2268,6 +2269,19 @@ function lyrBlur(ans){
     if(el._f!==f){ el._f=f; el.style.filter=f; }   // write only when the blur changes, not on every line
   }
 }
+// Says where the lyrics came from (and, for LRCLIB, which recording matched), so a wrong match is easy to spot.
+function lyrSrcText(res){
+  const k=res&&res.source; if(!k) return '';
+  const nm={'id3-sylt':'File tags (synced)','id3-uslt':'File tags (unsynced)','lrc-file':'.lrc file','ai':'AI transcription (approximate timing)','lrclib':'LRCLIB'}[k]||k;
+  const i=res.info;
+  if(k==='lrclib'&&i){
+    const d=i.duration?Math.floor(i.duration/60)+':'+String(Math.round(i.duration%60)).padStart(2,'0'):'';
+    const bits=[i.title,i.album,d].filter(Boolean).join(' · ');
+    return nm+(bits?' — '+bits:'')+(res.kind==='plain'?' (unsynced)':'');
+  }
+  return nm;
+}
+function lyrSrcShow(res){ const s=lyrSrcText(res); lyrSrc.textContent=s; lyrSrc.title=s; lyrSrc.hidden=!s; }
 function lyrCancel(){ lyr.id++; if(lyr.ac){ lyr.ac.abort(); lyr.ac=null; } lyr.req=null; }
 function lyrCenter(el,smooth){
   const top=el.offsetTop-(lyrScroll.clientHeight-el.offsetHeight)/2;
@@ -2332,7 +2346,7 @@ async function runLyrics(r,dur){
   }
   if(id!==lyr.id) return;
   lyr.ac=null; lyr.pend=null;
-  if(res&&res.lines&&res.lines.length){ lyrSetLines(res.lines,res.kind==='synced'); lyrShow(''); lyrTick(true); }
+  if(res&&res.lines&&res.lines.length){ lyrSetLines(res.lines,res.kind==='synced'); lyrShow(''); lyrSrcShow(res); lyrTick(true); }
   else {
     lyrSetLines([],false); lyrShow('Lyrics not available');
     // A failed lookup may only have been a network problem, so offer a retry (also done when the view is reopened).

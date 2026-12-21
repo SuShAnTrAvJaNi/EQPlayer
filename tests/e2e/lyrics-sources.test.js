@@ -53,6 +53,15 @@ const openLyrics = (p) => p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyr
     assert.ok(Math.abs(r[0][1] - 24) < 0.01, 'line is at ' + r[0][1] + ' s instead of 24 s (wrong sample rate)');
   });
 
+  await t.test('the lyrics view says where the lyrics came from', async () => {
+    const p = await h.page();
+    await p.add([tone('a.mp3'), lrc('a.lrc', 'A')]);
+    await p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyrUI();lyrRequest(lib[0],null);lyrEnsure()'); await h.W(800);
+    assert.strictEqual(await p.ev('$("#lyrSrc").textContent'), '.lrc file');
+    assert.strictEqual(await p.ev('$("#lyrSrc").hidden'), false);
+    assert.strictEqual(await p.ev('lyrSrcText({source:"lrclib",kind:"synced",info:{title:"T",album:"Rock On",duration:391.6}})'), 'LRCLIB — T · Rock On · 6:32');
+  });
+
   await t.test('after a failed (offline) lookup, Try again and reopening both retry', async () => {
     const p = await h.page(); let online = false, n = 0;
     await p.route('https://lrclib.net/**', (r) => {
