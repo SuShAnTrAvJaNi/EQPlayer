@@ -67,6 +67,7 @@ The e2e tests run the real app in headless Chrome with generated audio files and
 
 - Reset (in the EQ panel) resets the EQ settings only. Use Clear all in the library to remove songs.
 - ReplayGain: Auto uses the value in the file's tag and measures only songs without one; Always Scan uses the app's own measurement (average level, not true LUFS). The tag value is never overwritten.
+- Settings → Backup exports one JSON file (settings, EQ, presets, favourites, playlists, streamed songs; never your streaming keys or music files) and restores it. Favourites and playlist entries for songs that are not in the library yet fill in when you add the files.
 - Saving or importing an EQ preset never silently replaces one with the same name.
 - Settings → Lyrics has a button that removes the downloaded Whisper model from the browser.
 - The audio output picker works where the browser supports `setSinkId` (Chrome, Edge, Android). On iPhone and iPad, use AirPlay from Control Center.

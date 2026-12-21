@@ -245,6 +245,11 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
     <div class="row"><button id="spImp" aria-disabled="true" class="off">Import Spotify</button><button id="amImp" aria-disabled="true" class="off">Import Apple</button></div>
     <div class="note2" id="stNote">Streamed tracks play through Spotify's or Apple's own player, so the EQ and reverb do not process them. Local MP3s go through the EQ. Playback needs Spotify Premium or an Apple Music subscription.</div>
   </div>
+  <div class="msec glass-sec"><span class="lab">Backup</span>
+    <div class="row"><button id="bkExp">Export backup</button><button id="bkImp">Import backup</button></div>
+    <input type="file" id="bkIn" accept=".json,application/json" hidden>
+    <div class="note2">One file with your settings, EQ and presets, favourites, playlists and streamed songs. Your music files are not in it: add them again and favourites and playlists fill back in. Streaming keys are never included.</div>
+  </div>
   <div class="msec"><span class="lab">Sleep Timer</span>
     <select id="sleep" aria-label="Sleep timer">
       <option value="0">Sleep: off</option>

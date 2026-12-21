@@ -77,9 +77,12 @@ const prefs=Object.assign({vol:1,shuffle:false,repeat:0,viz:'bars',eqm:'sl',rgMo
 if(!['off','auto','scan'].includes(prefs.rgMode)) prefs.rgMode='off';
 prefs.xfade=clamp(+prefs.xfade||0,0,12);
 let _spT=0, _ssT=0;
-const savePrefs=()=>{ clearTimeout(_spT); _spT=setTimeout(()=>ls.set('eqp-prefs',prefs),350); };
-const saveState=()=>{ clearTimeout(_ssT); _ssT=setTimeout(()=>ls.set('eqp-v4',state),350); };
-const flushSaves=()=>{ clearTimeout(_spT); clearTimeout(_ssT); ls.set('eqp-prefs',prefs); ls.set('eqp-v4',state); try{ savePos(); }catch(e){} };
+let restorePending=ls.get('eqp-restore-pending',null), restoreReady=false;   // favourites / playlist entries whose songs were not in the library yet
+let restoreReload=()=>location.reload();
+let restoring=false;   // true while a backup is being restored: nothing may write the old in-memory settings back
+const savePrefs=()=>{ if(restoring) return; clearTimeout(_spT); _spT=setTimeout(()=>ls.set('eqp-prefs',prefs),350); };
+const saveState=()=>{ if(restoring) return; clearTimeout(_ssT); _ssT=setTimeout(()=>ls.set('eqp-v4',state),350); };
+const flushSaves=()=>{ if(restoring) return; clearTimeout(_spT); clearTimeout(_ssT); ls.set('eqp-prefs',prefs); ls.set('eqp-v4',state); try{ savePos(); }catch(e){} };
 addEventListener('pagehide',flushSaves); document.addEventListener('visibilitychange',()=>{ if(document.hidden) flushSaves(); });
 
 /* ---------- audio graph (dual deck for crossfade) ----------
@@ -1122,7 +1125,9 @@ const savePlaylists=()=>ls.set('eqp-playlists-v1',playlists);
 const byPlaylist=id=>playlists.find(p=>p.id===id);
 const searchEl=$('#slist');
 function viewList(){ return lib; }
-function syncQueue(){   // in place, so the shuffle history survives adding or removing songs
+function syncQueue(){
+  if(restorePending&&restoreReady) resolveRestorePending();
+  // in place, so the shuffle history survives adding or removing songs
   if(qsrc!=='all') return;
   const ids=lib.map(t=>t.id);
   if(ids.length!==queue.length||ids.some((x,i)=>x!==queue[i])){ queue.splice(0,queue.length,...ids); shufPick=null; }
@@ -3026,6 +3031,82 @@ async function init(){
   if(last&&byId(last.id)){ const lt=byId(last.id); if(isStreamTrack(lt)) loadTrack(last.id,{play:false,pos:last.pos||0}); else primeLast(lt,last.pos||0); }
   else renderNow(null);
 }
+/* ---------- backup: export / import ---------- */
+const BACKUP_KEYS=['eqp-v4','eqp-prefs','eqp-presets10','eqp-dev-eq','eqp-global-preset','eqp-lyrics-on','eqp-lyrics-ai','eqp-theme'];
+// how a song is recognised in another library: streamed songs by service id, local files by name and size
+const trackKey=t=>t.source&&t.source!=='local'?t.source+'|'+t.ext:'local|'+t.name+'|'+t.size;
+function buildBackup(){
+  flushSaves();
+  const settings={};
+  BACKUP_KEYS.forEach(k=>{ try{ const r=localStorage.getItem(k); if(r!=null) settings[k]=JSON.parse(r); }catch(e){} });
+  return {
+    app:'eqplayer-backup', version:1, exported:new Date().toISOString(), settings,
+    favs:[...favs].map(byId).filter(Boolean).map(trackKey),
+    playlists:playlists.map(p=>({name:p.name,keys:p.trackIds.map(byId).filter(Boolean).map(trackKey)})),
+    streams:lib.filter(isStreamTrack).map(t=>{ const c=Object.assign({},t); delete c.id; return c; })
+  };
+}
+function resolveRestorePending(){
+  const rp=restorePending; if(!rp) return;
+  const byKey=new Map(lib.map(t=>[trackKey(t),t.id]));
+  let changed=false;
+  rp.favs=(rp.favs||[]).filter(k=>{ const id=byKey.get(k); if(id==null) return true; favs.add(id); changed=true; return false; });
+  if(changed) ls.set('eqp-favs',[...favs]);
+  let plChanged=false;
+  rp.pls=(rp.pls||[]).map(e=>{
+    const pl=byPlaylist(e.id); if(!pl) return null;   // the playlist was deleted meanwhile
+    e.keys=e.keys.filter(k=>{ const id=byKey.get(k); if(id==null) return true; if(!pl.trackIds.includes(id)){ pl.trackIds.push(id); plChanged=true; } return false; });
+    return e.keys.length?e:null;
+  }).filter(Boolean);
+  if(plChanged) savePlaylists();
+  if(!rp.favs.length&&!rp.pls.length){ restorePending=null; ls.set('eqp-restore-pending',null); } else ls.set('eqp-restore-pending',rp);
+  if(changed||plChanged) try{ renderList(); }catch(e){}
+}
+async function applyBackup(b){
+  restoring=true; clearTimeout(_spT); clearTimeout(_ssT);
+  try{
+    // settings: only the known keys, written back exactly as saved
+    BACKUP_KEYS.forEach(k=>{ if(b.settings&&Object.prototype.hasOwnProperty.call(b.settings,k)) try{ localStorage.setItem(k,JSON.stringify(b.settings[k])); }catch(e){} });
+    const recs=(Array.isArray(b.streams)?b.streams:[]).filter(r=>r&&typeof r==='object'&&(r.source==='spotify'||r.source==='apple_music')&&typeof r.ext==='string')
+      .map(r=>{ const c=Object.assign({},r); delete c.id; return c; });
+    const added=recs.length?(await addStreamRecords(recs)).added:0;
+    const byKey=new Map(lib.map(t=>[trackKey(t),t.id]));
+    const miss={favs:[],pls:[]};
+    (Array.isArray(b.favs)?b.favs:[]).forEach(k=>{ const id=byKey.get(k); if(id!=null) favs.add(id); else miss.favs.push(k); });
+    ls.set('eqp-favs',[...favs]);
+    (Array.isArray(b.playlists)?b.playlists:[]).forEach(e=>{
+      if(!e||typeof e.name!=='string'||!Array.isArray(e.keys)) return;
+      const ids=[], keys=[];
+      e.keys.forEach(k=>{ const id=byKey.get(k); if(id!=null) ids.push(id); else keys.push(k); });
+      const same=playlists.find(p=>p.name===e.name&&p.trackIds.length===ids.length&&p.trackIds.every((x,i)=>x===ids[i]));
+      const pl=same||{id:'pl_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),name:e.name.slice(0,60),trackIds:ids};
+      if(!same) playlists.push(pl);
+      if(keys.length) miss.pls.push({id:pl.id,keys});
+    });
+    savePlaylists();
+    if(miss.favs.length||miss.pls.length){ restorePending=miss; ls.set('eqp-restore-pending',miss); }
+    toast('Backup restored'+(added?' · '+added+' streamed songs':'')+(miss.favs.length||miss.pls.length?' · add your music files to finish':'')+' · reloading…',3000);
+    setTimeout(()=>restoreReload(),1400);
+  }catch(e){ restoring=false; toast('Could not restore the backup'); }
+}
+$('#bkExp').onclick=()=>{
+  const b=buildBackup();
+  const url=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:'application/json'}));
+  const a=document.createElement('a'); a.href=url; a.download='EQPlayer-backup-'+new Date().toISOString().slice(0,10)+'.json';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1500);
+  toast('Backup exported');
+};
+$('#bkImp').onclick=()=>$('#bkIn').click();
+$('#bkIn').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f) return;
+  let b=null;
+  try{ if(f.size>50*1024*1024) throw 0; b=JSON.parse(await f.text()); }catch(err){ return toast('That is not a valid backup file',3200); }
+  if(!b||b.app!=='eqplayer-backup'||b.version!==1||typeof b.settings!=='object') return toast('That is not an EQPlayer backup',3200);
+  const when=b.exported?new Date(b.exported).toLocaleDateString():'';
+  showModal({title:'Restore backup',text:'Replace your settings, EQ and presets with the backup'+(when?' from '+when:'')+'? Favourites, playlists and streamed songs are merged into what you have. Your music files are not touched.',ok:'Restore',danger:true,onOk:()=>applyBackup(b)});
+};
+restoreReady=true; resolveRestorePending();
+
 /* ---------- accessibility glue ---------- */
 (function(){
   // 1) toggle buttons announce their state: aria-pressed mirrors the visual "on" class, aria-current marks the open tab
