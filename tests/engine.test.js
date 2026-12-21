@@ -109,6 +109,18 @@ const uslt = [0, ...ascii('eng'), 0, ...ascii('Plain line one\nline two')];
   assert.strictEqual(E.pickBest(three, 200).syncedLyrics, 'b', 'closest duration wins, not the first within tolerance');
   assert.strictEqual(E.pickBest([{ duration: 200, plainLyrics: 'p' }, { duration: 201, syncedLyrics: 's' }], 200).syncedLyrics, 's', 'synced still preferred');
 }
+{
+  // tighter matching: 2 s tolerance, same album preferred, live and studio recordings are not mixed up
+  assert.strictEqual(E.pickBest([{ duration: 202.6, syncedLyrics: 'x' }], 200), null, 'more than 2 s away is rejected');
+  const recs = [
+    { duration: 391, syncedLyrics: 'studio', trackName: 'Pichle Saat Dinon Mein', albumName: 'Rock On' },
+    { duration: 392, syncedLyrics: 'live', trackName: 'Pichle Saat Dinon Mein (Live Version)', albumName: 'Rock On Live' }
+  ];
+  assert.strictEqual(E.pickBest(recs, 391.6, { title: 'Pichle Saat Dinon Mein (Live Version)', album: 'Rock On' }).syncedLyrics, 'live', 'a live file gets the live lyrics');
+  assert.strictEqual(E.pickBest(recs, 391.6, { title: 'Pichle Saat Dinon Mein', album: 'Rock On' }).syncedLyrics, 'studio', 'a studio file gets the studio lyrics');
+  const alb = [{ duration: 200.9, syncedLyrics: 'other', albumName: 'Greatest Hits' }, { duration: 201.4, syncedLyrics: 'same', albumName: 'The Album' }];
+  assert.strictEqual(E.pickBest(alb, 200, { album: 'The Album' }).syncedLyrics, 'same', 'same album breaks a near tie');
+}
 assert.strictEqual(E.pickBest([list[0]], 0).syncedLyrics, '[00:01.00]wrong length', 'unknown duration accepts first usable');
   console.log('ok  LRCLIB result picking');
 }

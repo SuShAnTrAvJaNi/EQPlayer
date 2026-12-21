@@ -48,7 +48,7 @@ Streamed tracks play through Spotify's or Apple's own player, so the EQ does not
 Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup is:
 
 1. Lyrics embedded in the MP3 (ID3 `SYLT` or `USLT`), or a `.lrc` file added with the MP3.
-2. LRCLIB, matched by title, artist, album and length; of several matches the recording whose length is closest to yours is used.
+2. LRCLIB, matched by title, artist, album and length (within 2 s). Of several matches it prefers the same album and the same kind of recording (live or studio), then the closest length. The lyrics view shows which recording matched.
 3. Whisper, only if the AI option is on. The model downloads once (about 40–45 MB for `Xenova/whisper-tiny.en`, quantised) and is then kept in the browser's Cache Storage, so it runs offline.
 
 ## Tests

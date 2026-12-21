@@ -230,17 +230,28 @@
     }
   }
 
-  // Prefer a result whose duration is within 3 s of the file. Without a match we return nothing,
-  // because lyrics for a different recording of the same title are worse than no lyrics.
-  function pickBest(list, dur) {
+  // A result must be within 2 s of the file's length. Without a match we return nothing, because lyrics for a different
+  // recording of the same title are worse than no lyrics. Among the matches the best one wins by a score (lower is better):
+  // the length difference, minus a bonus for the same album, plus a penalty when one side is a live recording and the other
+  // is not (a studio-timed file is wrong all the way through a live take).
+  const TOLERANCE_S = 2;
+  const isLive = (s) => /\blive\b|\bunplugged\b|\bconcert\b/i.test(String(s || ''));
+  function pickBest(list, dur, meta) {
+    meta = meta || {};
     const usable = (list || []).filter((r) => r && (r.syncedLyrics || r.plainLyrics) && !r.instrumental);
     // Unknown duration: only trust an unambiguous single candidate, never guess between several recordings.
-    const pool = dur > 0 ? usable.filter((r) => Math.abs((r.duration || 0) - dur) <= 3) : (usable.length === 1 ? usable : []);
-    // several recordings of one song (studio, live, remaster) differ by a few seconds: take the closest length, because a
-    // lyric file timed for a longer/shorter version is early or late throughout
-    const closest = (a) => a.slice().sort((x, y) => Math.abs((x.duration || 0) - dur) - Math.abs((y.duration || 0) - dur))[0];
+    if (!(dur > 0)) { const one = usable.length === 1 ? usable[0] : null; return one; }
+    const wantLive = isLive(meta.title) || isLive(meta.album);
+    const score = (r) => {
+      let sc = Math.abs((r.duration || 0) - dur);
+      if (meta.album && r.albumName && norm(r.albumName) === norm(meta.album)) sc -= 0.75;
+      if (isLive(r.trackName) || isLive(r.albumName)) { if (!wantLive) sc += 5; } else if (wantLive) sc += 5;
+      return sc + (r.syncedLyrics ? 0 : 0.01);   // synced wins a tie
+    };
+    const pool = usable.filter((r) => Math.abs((r.duration || 0) - dur) <= TOLERANCE_S);
     const synced = pool.filter((r) => r.syncedLyrics);
-    return (dur > 0 ? closest(synced.length ? synced : pool) : (synced[0] || pool[0])) || null;
+    const from = synced.length ? synced : pool;
+    return from.slice().sort((x, y) => score(x) - score(y))[0] || null;
   }
 
   async function lookupLrclib(meta, sig) {
@@ -255,10 +266,11 @@
     if (meta.album && meta.duration > 0 && meta.artist) {   // /get needs an artist; without one, go to /search
       rec = await fetchJson(LRCLIB + '/get?' + qs(Object.assign({}, base, { album_name: meta.album, duration: Math.round(meta.duration) })), sig);
       if (rec && rec.instrumental) rec = null;   // instrumental entries have no words to show
+      if (rec && Math.abs((rec.duration || 0) - meta.duration) > TOLERANCE_S) rec = null;   // the exact lookup tolerates more than we do
     }
     if (!rec) {
       const list = await fetchJson(LRCLIB + '/search?' + qs(base), sig);
-      rec = pickBest(Array.isArray(list) ? list : [], meta.duration);
+      rec = pickBest(Array.isArray(list) ? list : [], meta.duration, meta);
     }
     if (!rec) return null;
     const info = { title: rec.trackName || '', artist: rec.artistName || '', album: rec.albumName || '', duration: rec.duration || 0 };
