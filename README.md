@@ -59,6 +59,8 @@ Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup
     npm install       # once, for the browser tests
     npm run test:e2e  # browser regression tests; needs Chrome (set CHROME_PATH if it is not in a standard place)
 
+These also run on every push through GitHub Actions (`.github/workflows/test.yml`).
+
 The e2e tests run the real app in headless Chrome with generated audio files and a stubbed LRCLIB. They cover the service worker caches, the lyrics view and parsers, crossfade, queue and shuffle, settings and presets, the EQ/DSP chain, streaming playback logic (with the providers faked) and accessibility. Real Spotify and Apple playback, real LRCLIB calls and Whisper speed need a real device and account.
 
 ## Notes
