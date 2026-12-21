@@ -5,7 +5,7 @@ The automated tests cover logic with generated audio and fake streaming back end
 ## Local playback
 - [ ] Add 3+ MP3s (one with embedded lyrics, one with a `.lrc` file, one plain). They play, seek, and show cover art.
 - [ ] Crossfade on (8 s): the next song fades in; pausing mid-fade silences everything; picking another song mid-fade is respected.
-- [ ] Gapless on: an album of continuous tracks plays with no gap.
+- [ ] Gapless on (Settings, Crossfade off): an album of continuous tracks plays with no audible gap or click. It is best effort: browsers do not guarantee sample-accurate joins.
 - [ ] Shuffle: every song plays once before any repeats; Previous goes back to what actually played.
 - [ ] Lock screen / headphone buttons: play, pause, next, previous work.
 - [ ] Output device picker (Chrome/Edge/Android) switches output; per-device EQ applies.

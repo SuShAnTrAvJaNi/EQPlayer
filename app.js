@@ -73,7 +73,7 @@ state.revType=REV_TYPES.includes(state.revType)?state.revType:'Off';
 state.revMix=isFinite(+state.revMix)&&state.revMix!=null?clamp(+state.revMix,0,100):35;
 let customPresets=ls.get('eqp-presets10',{});
 if(!customPresets||typeof customPresets!=='object'||Array.isArray(customPresets)) customPresets={};
-const prefs=Object.assign({vol:1,shuffle:false,repeat:0,viz:'bars',eqm:'sl',rgMode:'off',xfade:0,devEqAuto:false},ls.get('eqp-prefs',{}));
+const prefs=Object.assign({vol:1,shuffle:false,repeat:0,viz:'bars',eqm:'sl',rgMode:'off',xfade:0,gapless:false,devEqAuto:false},ls.get('eqp-prefs',{}));
 if(!['off','auto','scan'].includes(prefs.rgMode)) prefs.rgMode='off';
 prefs.xfade=clamp(+prefs.xfade||0,0,12);
 let _spT=0, _ssT=0;
@@ -1585,7 +1585,9 @@ async function loadTrack(id,opts){
   setMediaSession(t);
   savePos();
 }
-async function startCrossfade(nextTrackId,fadeSec){
+const GAP_FADE=0.03;   // the tiny overlap used to join two songs without a click
+async function startCrossfade(nextTrackId,fadeSec,opts){
+  const gapless=!!(opts&&opts.gapless);
   const t=byId(nextTrackId); if(!t||isStreamTrack(t)||xfading) return;
   xfading=true;
   const gen=++xfadeGen, stale=()=>gen!==xfadeGen;   // stale: cancelCrossfade() ran (song picked, paused, stopped) and owns the state now
@@ -1603,6 +1605,14 @@ async function startCrossfade(nextTrackId,fadeSec){
   xfadePre={url,oldUrl};
   deckGains[inIdx].gain.cancelScheduledValues(ac.currentTime); deckGains[inIdx].gain.setValueAtTime(0,ac.currentTime);
   inEl.src=url;
+  if(gapless){
+    // let the incoming file finish loading, then wait until the outgoing song is about to end (40 ms lead for play() itself)
+    await new Promise(r=>{ if(inEl.readyState>=3) return r(); const f=()=>{ inEl.removeEventListener('canplay',f); r(); }; inEl.addEventListener('canplay',f); setTimeout(r,4000); });
+    if(stale()) return;
+    const wait=isFinite(outEl.duration)?Math.max(0,(outEl.duration-outEl.currentTime)*1000-40):0;
+    await new Promise(r=>setTimeout(r,wait));
+    if(stale()) return;
+  }
   // Start the incoming deck (silent: its gain is 0) and only then begin the fade, so a slow start cannot eat the fade
   // and a refused play() leaves both gains untouched.
   try{ await inEl.play(); }
@@ -1621,7 +1631,7 @@ async function startCrossfade(nextTrackId,fadeSec){
   xfadePre=null;
   const rgOld=rgActiveDb;
   const rem=isFinite(outEl.duration)?outEl.duration-outEl.currentTime:fadeSec;
-  const dur=Math.max(0.4,Math.min(fadeSec,rem));
+  const dur=gapless?GAP_FADE:Math.max(0.4,Math.min(fadeSec,rem));
   activeDeck=inIdx; audio=inEl;
   curId=nextTrackId; srcId=nextTrackId; curSlot=null; pendingPos=0; shufNote(nextTrackId);
   if(!t.fmt&&buf) t.fmt=audioFmt(buf,t.name);
@@ -2138,6 +2148,10 @@ decks.forEach(el=>{
     if(prefs.xfade>0&&!xfading&&wantPlay&&!curIsStream()&&prefs.repeat!==2&&isFinite(audio.duration)&&audio.duration>prefs.xfade+2){
       const wallRem=audio.duration-audio.currentTime;
       if(wallRem>0.2&&wallRem<=prefs.xfade){ const nid=nextId(1); if(nid!=null&&!isStreamTrack(byId(nid))&&xfadeSkip!==curId+':'+nid) startCrossfade(nid,wallRem); }
+    } else if(prefs.gapless&&!prefs.xfade&&!xfading&&wantPlay&&!curIsStream()&&prefs.repeat!==2&&isFinite(audio.duration)&&audio.duration>6){
+      // Gapless: get the next song loaded in the other deck ahead of time, then start it right as this one ends.
+      const wallRem=audio.duration-audio.currentTime;
+      if(wallRem>0.5&&wallRem<=3){ const nid=nextId(1); if(nid!=null&&!isStreamTrack(byId(nid))&&xfadeSkip!==curId+':'+nid) startCrossfade(nid,GAP_FADE,{gapless:true}); }
     }
     const now=Date.now(); if(now-lastSave>1500){ lastSave=now; savePos(); }
   });
@@ -2935,7 +2949,15 @@ rgSel.onchange=()=>{
   }
 };
 xfSel.value=String(prefs.xfade||0);
-xfSel.onchange=()=>{ prefs.xfade=clamp(+xfSel.value||0,0,12); savePrefs(); };
+xfSel.onchange=()=>{ prefs.xfade=clamp(+xfSel.value||0,0,12); savePrefs(); syncGap(); };
+const gapTog=$('#gapTog');
+function syncGap(){
+  gapTog.setAttribute('aria-checked',prefs.gapless?'true':'false');
+  gapTog.querySelector('.switch').classList.toggle('on',!!prefs.gapless);
+  gapTog.classList.toggle('dim',prefs.xfade>0);   // crossfade takes over when it is on
+}
+gapTog.onclick=()=>{ prefs.gapless=!prefs.gapless; savePrefs(); syncGap(); };
+syncGap();
 
 const motTog=$('#motTog');
 // the device's "reduce motion" setting is the default until the user chooses in the app
