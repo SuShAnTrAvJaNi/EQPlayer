@@ -20,6 +20,7 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `manifest.json`, `icon-*.png` | Home Screen install |
 | `tests/engine.test.js` | Node unit tests: lyrics parsers and matcher, AutoEQ and preset import, ReplayGain, folder navigation |
 | `tests/streaming.test.js` | Node tests for the Spotify / Apple Music providers against fake back ends |
+| `DEVICE-TESTING.md` | Checklist for what only a real device or account can verify |
 | `tests/e2e/` | Browser regression tests (Playwright + Chrome) with a small harness |
 
 ## Run it
