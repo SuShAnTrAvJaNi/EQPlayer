@@ -2250,7 +2250,7 @@ const SP_=window.StreamingProviders||{
   play(){return Promise.reject(new Error('Streaming is unavailable.'));},
   pause(){}, resume(){}, seek(){}, setVolume(){}, stop(){}, isReady(){return false;}
 };
-const lyrCfg={on:ls.get('eqp-lyrics-on',false)===true, ai:ls.get('eqp-lyrics-ai',false)===true};
+const lyrCfg={on:ls.get('eqp-lyrics-on',false)===true, ai:ls.get('eqp-lyrics-ai',false)===true, lang:ls.get('eqp-lyrics-lang',null)};   // lang: 'hi', 'en' or null (as written)
 let settingsSeen=ls.get('eqp-settings-seen',false)===true;
 function markSettingsSeen(){
   if(settingsSeen) return;
@@ -2258,9 +2258,26 @@ function markSettingsSeen(){
 }
 
 /* ----- lyrics view ----- */
+const lyrLang=$('#lyrLang');
+// The text of a line in the chosen script. Lines keep their original text, so switching back is exact.
+const lyrText=l=>(lyr.script&&lyrCfg.lang&&window.LyricsTranslit?window.LyricsTranslit.convert(l.text||'',lyrCfg.lang):l.text)||'♪';
+// The slider only shows for Hindi lyrics that are on screen.
+function lyrLangUI(){
+  lyrLang.hidden=!(lyr.open&&lyr.script&&lyr.lines.length>0&&lyrMsg.hidden);
+  const v=lyrCfg.lang||lyr.script||'hi';
+  lyrLang.dataset.v=v;
+  lyrLang.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lang===v?'true':'false'));
+}
+function setLyrLang(v){
+  lyrCfg.lang=v; ls.set('eqp-lyrics-lang',v); lyrLangUI();
+  lyr.els.forEach((d,i)=>{ d.textContent=lyrText(lyr.lines[i]); });
+  if(!lyr.manual) lyrTick(true);   // line heights differ between the scripts
+}
+lyrLang.querySelectorAll('button').forEach(b=>{ b.onclick=()=>setLyrLang(b.dataset.lang); });
 const lyrAdj=$('#lyrAdj'), lyrSrc=$('#lyrSrc'), lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
 const lyr={open:false,id:0,ac:null,req:null,pend:null,retry:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
 function lyrAdjUI(){
+  lyrLangUI();
   lyrAdj.hidden=!(lyr.open&&lyr.synced&&lyr.lines.length>0&&lyrMsg.hidden);
   const v=(lyr.cur&&lyr.cur.lrcShift)||0;
   $('#lyrShiftVal').textContent=(v>0?'+':'')+v.toFixed(2)+' s';
@@ -2276,6 +2293,7 @@ function lyrShift(delta){
 function lyrShow(msg){ if(msg) lyrSrc.hidden=true; lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; lyrAdjUI(); }
 function lyrSetLines(lines,synced){
   lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
+  lyr.script=window.LyricsTranslit?window.LyricsTranslit.detect(lines.map(l=>l.text||'')):null;
   if(!lines.length) lyrSrc.hidden=true;
   lyrAdjUI();
   // lines with the same timestamp form one block (e.g. original + translation); the first line of the block is the sync target
@@ -2285,7 +2303,7 @@ function lyrSetLines(lines,synced){
   lyr.els=lines.map((l,i)=>{
     const d=document.createElement('div');
     d.className='lyl'+(synced?'':' plain')+(synced&&lyr.grp[i]!==i?' tr':'');
-    d.textContent=l.text||'♪';
+    d.textContent=lyrText(l);
     if(synced) d.dataset.i=i;
     frag.appendChild(d);
     return d;
@@ -3043,7 +3061,7 @@ async function init(){
   else renderNow(null);
 }
 /* ---------- backup: export / import ---------- */
-const BACKUP_KEYS=['eqp-v4','eqp-prefs','eqp-presets10','eqp-dev-eq','eqp-global-preset','eqp-lyrics-on','eqp-lyrics-ai','eqp-theme'];
+const BACKUP_KEYS=['eqp-v4','eqp-prefs','eqp-presets10','eqp-dev-eq','eqp-global-preset','eqp-lyrics-on','eqp-lyrics-ai','eqp-lyrics-lang','eqp-theme'];
 // how a song is recognised in another library: streamed songs by service id, local files by name and size
 const trackKey=t=>t.source&&t.source!=='local'?t.source+'|'+t.ext:'local|'+t.name+'|'+t.size;
 function buildBackup(){

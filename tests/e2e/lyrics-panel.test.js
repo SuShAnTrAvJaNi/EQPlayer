@@ -46,5 +46,18 @@ const { launch, tone, lrc, runner } = require('./harness');
     assert.ok(n > 0, 'opening the view did not start a lookup');
   });
 
+  await t.test('the language slider switches Hindi lyrics between scripts and is remembered', async () => {
+    const p = await h.page();
+    await p.add([tone('a.mp3'), lrc('a.lrc', 'A')]);
+    await p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyrUI()'); await h.W(1500);
+    assert.ok(await p.locator('#lyrLang').isHidden(), 'slider shown for English lyrics');
+    await p.ev("lyrSetLines([{t:0,text:'तुम ही हो'}],true)");
+    await p.click('#lyrLang [data-lang=en]');
+    assert.strictEqual(await p.locator('.lyl').textContent(), 'Tum hi ho');
+    await p.click('#lyrLang [data-lang=hi]');
+    assert.strictEqual(await p.locator('.lyl').textContent(), 'तुम ही हो');
+    assert.strictEqual(await p.ev("ls.get('eqp-lyrics-lang',null)"), 'hi');
+  });
+
   await h.close(); t.done();
 })();

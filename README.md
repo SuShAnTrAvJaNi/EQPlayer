@@ -14,10 +14,12 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `app.js` | The player: audio graph, library, queue, Settings, import |
 | `config.js` | Build-time settings (client IDs, model name, URLs) |
 | `lyrics/engine.js` | Lyrics pipeline: ID3 SYLT/USLT, `.lrc`, LRCLIB, Whisper hand-off |
+| `lyrics/translit.js` | Offline Hindi script switch (Devanagari and Latin letters) |
 | `lyrics/worker.js` | Web Worker that runs Whisper with Transformers.js |
 | `streaming/providers.js` | Spotify (PKCE, Web Playback SDK) and Apple Music (MusicKit JS) |
 | `sw.js` | Service worker: offline cache, update prompt |
 | `manifest.json`, `icon-*.png` | Home Screen install |
+| `tests/translit.test.js` | Node unit tests: Hindi script switch |
 | `tests/engine.test.js` | Node unit tests: lyrics parsers and matcher, AutoEQ and preset import, ReplayGain, folder navigation |
 | `tests/streaming.test.js` | Node tests for the Spotify / Apple Music providers against fake back ends |
 | `DEVICE-TESTING.md` | Checklist for what only a real device or account can verify |
@@ -47,6 +49,8 @@ Streamed tracks play through Spotify's or Apple's own player, so the EQ does not
 ## Lyrics
 
 Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup is:
+
+Hindi lyrics get a हिंदी / English slider in the lyrics view. It changes the script, not the words (no translation). Latin to Devanagari is a best guess, so some spellings can be wrong.
 
 1. Lyrics embedded in the MP3 (ID3 `SYLT` or `USLT`), or a `.lrc` file added with the MP3.
 2. LRCLIB, matched by title, artist, album and length (within 2 s). Of several matches it prefers the same album and the same kind of recording (live or studio), then the closest length. The lyrics view shows which recording matched.

@@ -6,7 +6,7 @@
   "scripts": {
     "build": "for f in *.js dsp/*.js lyrics/*.js streaming/*.js tests/*.js tests/e2e/*.js; do node --check \"$f\" || exit 1; done",
     "lint": "for f in *.js dsp/*.js lyrics/*.js streaming/*.js tests/*.js tests/e2e/*.js; do node --check \"$f\" || exit 1; done",
-    "test": "node tests/engine.test.js && node tests/streaming.test.js",
+    "test": "node tests/engine.test.js && node tests/streaming.test.js && node tests/translit.test.js",
     "test:e2e": "for f in tests/e2e/*.test.js; do node \"$f\" || exit 1; done"
   },
   "devDependencies": {
