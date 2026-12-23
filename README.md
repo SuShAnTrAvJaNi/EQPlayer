@@ -14,6 +14,8 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `app.js` | The player: audio graph, library, queue, Settings, import |
 | `config.js` | Build-time settings (client IDs, model name, URLs) |
 | `lyrics/engine.js` | Lyrics pipeline: ID3 SYLT/USLT, `.lrc`, LRCLIB, Whisper hand-off |
+| `lyrics/translator.js`, `lyrics/translator-worker.js` | Optional offline Hindi/English translator (Helsinki-NLP OPUS-MT) |
+| `lyrics/translit.js` | Devanagari and Latin letter conversion for the translator |
 | `lyrics/worker.js` | Web Worker that runs Whisper with Transformers.js |
 | `streaming/providers.js` | Spotify (PKCE, Web Playback SDK) and Apple Music (MusicKit JS) |
 | `sw.js` | Service worker: offline cache, update prompt |
@@ -51,6 +53,10 @@ Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup
 1. Lyrics embedded in the MP3 (ID3 `SYLT` or `USLT`), or a `.lrc` file added with the MP3.
 2. LRCLIB, matched by title, artist, album and length (within 2 s). Of several matches it prefers the same album and the same kind of recording (live or studio), then the closest length. The lyrics view shows which recording matched.
 3. Whisper, only if the AI option is on. The model downloads once (about 40–45 MB for `Xenova/whisper-tiny.en`, quantised) and is then kept in the browser's Cache Storage, so it runs offline.
+
+## Offline translator
+
+Settings → Offline translator downloads Hindi→English and English→Hindi models (about 235 MB, optional). After that a Translate button appears in the lyrics view. It runs on the device and works offline. Romanised Hindi is converted to Devanagari first, which is a best guess.
 
 ## Tests
 

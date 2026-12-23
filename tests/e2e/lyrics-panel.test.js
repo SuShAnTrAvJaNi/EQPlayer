@@ -46,5 +46,29 @@ const { launch, tone, lrc, runner } = require('./harness');
     assert.ok(n > 0, 'opening the view did not start a lookup');
   });
 
+  await t.test('translator: optional download, translate under each line, remove without touching Whisper', async () => {
+    // The real models cannot be fetched in tests, so a fake worker fills the cache the way Transformers.js does.
+    h.override('/lyrics/translator-worker.js', () => `self.onmessage = async (e) => {
+      const m = e.data, c = await caches.open('transformers-cache');
+      if (m.type === 'load') for (const f of ['encoder', 'decoder']) await c.put('https://huggingface.co/' + m.model + '/' + f + '.onnx', new Response('x'));
+      self.postMessage({ type: 'done', id: m.id, texts: (m.texts || []).map((t) => 'EN:' + t) });
+    };`);
+    const p = await h.page();
+    await p.add([tone('a.mp3'), lrc('a.lrc', 'A')]);
+    await p.ev('openNP();setLyricsOn(true);lyr.open=true;syncLyrUI()'); await h.W(1500);
+    await p.ev("lyrSetLines([{t:0,text:'तुम ही हो'}],true)");
+    assert.ok(await p.locator('#lyrTr').isHidden(), 'Translate offered before the download');
+    await p.ev("$('#trGet').click()"); await p.ev("$('#mOk').click()"); await h.W(800);
+    await p.click('#lyrTr'); await h.W(500);
+    assert.strictEqual(await p.locator('.lyt').textContent(), 'EN:तुम ही हो');
+    await p.ev("(async()=>{const c=await caches.open('transformers-cache');await c.put('https://huggingface.co/Xenova/whisper-tiny.en/a.onnx',new Response('x'))})()");
+    await p.ev("$('#lyrModelDel').click()"); await p.ev("$('#mOk').click()"); await h.W(500);
+    assert.strictEqual(await p.ev('window.LyricsTranslator.installed()'), true, 'removing Whisper removed the translator');
+    await p.ev("$('#trDel').click()"); await p.ev("$('#mOk').click()"); await h.W(500);
+    assert.strictEqual(await p.ev('window.LyricsTranslator.installed()'), false);
+    assert.ok(await p.locator('#lyrTr').isHidden());
+    assert.strictEqual(await p.locator('.lyt').count(), 0);
+  });
+
   await h.close(); t.done();
 })();

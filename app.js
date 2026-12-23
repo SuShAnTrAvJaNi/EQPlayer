@@ -2258,9 +2258,71 @@ function markSettingsSeen(){
 }
 
 /* ----- lyrics view ----- */
+/* ----- optional offline translator ----- */
+const TR=window.LyricsTranslator, lyrTr=$('#lyrTr');
+const tr={ready:false,busy:false,on:false,dir:null,run:0,done:new Map()};   // done: translations already made this session
+function lyrTrUI(){
+  lyrTr.hidden=!(tr.ready&&tr.dir&&lyr.open&&lyr.lines.length>0&&lyrMsg.hidden);
+  lyrTr.setAttribute('aria-pressed',tr.on?'true':'false');
+}
+// Adds each translation under its own line, so syncing and tap-to-seek are unchanged. A new song or a toggle ends the run.
+async function lyrTranslate(){
+  const run=++tr.run;
+  lyrInner.querySelectorAll('.lyt').forEach(x=>x.remove());
+  if(!tr.on||!tr.ready||!tr.dir||!lyr.open) return;
+  const dir=tr.dir, lines=lyr.lines, els=lyr.els;
+  try{
+    for(let i=0;i<lines.length;i++){
+      const text=(lines[i].text||'').trim();
+      if(!/\p{L}/u.test(text)) continue;
+      const key=dir+'|'+text;
+      if(!tr.done.has(key)) tr.done.set(key,(await TR.translate(dir,[TR.prepare(dir,text)]))[0]);
+      if(run!==tr.run) return;
+      const s=document.createElement('span'); s.className='lyt'; s.lang=dir.slice(-2); s.textContent=tr.done.get(key);
+      els[i].appendChild(s);
+    }
+    if(!lyr.manual) lyrTick(true);
+  }catch(e){
+    if(run!==tr.run) return;
+    tr.on=false; lyrTrUI(); toast('Could not translate. Try removing and downloading the translator again.',4200);
+  }
+}
+lyrTr.onclick=()=>{ tr.on=!tr.on; lyrTrUI(); lyrTranslate(); };
+async function syncTrUI(){
+  if(!TR) return;
+  if(tr.busy) return;
+  tr.ready=await TR.installed().catch(()=>false);
+  $('#trS').textContent=tr.ready?'Downloaded · works offline':'Optional · about 235 MB';
+  $('#trDel').hidden=!tr.ready;
+  if(!tr.ready) tr.on=false;
+  lyrTrUI();
+}
+async function trDownload(){
+  tr.busy=true; $('#trS').textContent='Downloading… 0% · tap to cancel';
+  try{
+    try{ if(navigator.storage&&navigator.storage.persist) await navigator.storage.persist(); }catch(e){}
+    await TR.download(p=>{ $('#trS').textContent='Downloading… '+Math.round(p*100)+'% · tap to cancel'; });
+    toast('Translator ready. Open lyrics and tap Translate.',3800);
+  }catch(e){
+    const stopped=e.message==='cancelled';
+    await TR.remove().catch(()=>{});   // never leave half a download behind
+    toast(stopped?'Download cancelled':'Download failed. Check your connection and free space.',4200);
+  }
+  tr.busy=false; await syncTrUI(); updateStorage();
+}
+$('#trGet').onclick=()=>{
+  if(!TR) return toast('Translator is unavailable.');
+  if(tr.busy) return TR.cancel();
+  if(tr.ready) return toast('Already downloaded');
+  showModal({title:'Download translator',text:'About 235 MB, best on Wi-Fi. It may be heavy for phones with little memory.',ok:'Download',onOk:trDownload});
+};
+$('#trDel').onclick=()=>showModal({title:'Remove translator',text:'Delete the downloaded translation models from this browser?',ok:'Remove',danger:true,onOk:async()=>{
+  await TR.remove().catch(()=>{}); tr.done.clear(); await syncTrUI(); lyrTranslate(); updateStorage(); toast('Translator removed');
+}});
 const lyrAdj=$('#lyrAdj'), lyrSrc=$('#lyrSrc'), lyrRetry=$('#lyrRetry'), lyrBtn=$('#lyrBtn'), lyrWrap=$('#lyrWrap'), lyrScroll=$('#lyrScroll'), lyrInner=$('#lyrInner'), lyrMsg=$('#lyrMsg');
 const lyr={open:false,id:0,ac:null,req:null,pend:null,retry:null,lines:[],synced:false,els:[],idx:-1,cur:null,manual:false};
 function lyrAdjUI(){
+  lyrTrUI();
   lyrAdj.hidden=!(lyr.open&&lyr.synced&&lyr.lines.length>0&&lyrMsg.hidden);
   const v=(lyr.cur&&lyr.cur.lrcShift)||0;
   $('#lyrShiftVal').textContent=(v>0?'+':'')+v.toFixed(2)+' s';
@@ -2276,6 +2338,7 @@ function lyrShift(delta){
 function lyrShow(msg){ if(msg) lyrSrc.hidden=true; lyrMsg.textContent=msg||''; lyrMsg.hidden=!msg; lyrScroll.hidden=!!msg; lyrRetry.hidden=true; lyrAdjUI(); }
 function lyrSetLines(lines,synced){
   lyr.lines=lines; lyr.synced=synced; lyr.idx=-1;
+  tr.run++; tr.dir=TR&&lines.length?TR.direction(lines.map(l=>l.text||'')):null;
   if(!lines.length) lyrSrc.hidden=true;
   lyrAdjUI();
   // lines with the same timestamp form one block (e.g. original + translation); the first line of the block is the sync target
@@ -2292,6 +2355,7 @@ function lyrSetLines(lines,synced){
   });
   lyrInner.textContent=''; lyrInner.appendChild(frag);
   lyrScroll.scrollTop=0;
+  lyrTranslate();
 }
 function lyrBlur(ans){
   if(!lyr.synced) return;
@@ -2443,6 +2507,7 @@ lyrBtn.onclick=()=>{
   lyr.manual=false;
   if(!lyr.open&&(lyr.ac||lyr.req)) lyrCancel();   // closing stops a lookup in progress; opening again restarts it (lyr.pend survives)
   syncLyrUI(); lyrEnsure(); if(lyr.open) lyrTick(true);
+  lyrTranslate();
   if(lyr.open&&lyr.retry) lyrRetryNow();   // reopening is the natural moment to try again after being offline
 };
 lyrRetry.onclick=lyrRetryNow;
@@ -2452,9 +2517,13 @@ $('#lyrShiftVal').onclick=()=>lyrShift(0);
 $('#lyrModelDel').onclick=()=>showModal({title:'Remove AI model',text:'Delete the downloaded Whisper model from this browser? It is downloaded again the next time the AI fallback needs it.',ok:'Remove',danger:true,onOk:async()=>{
   try{
     if(!window.caches) return toast('Nothing to remove');
-    const names=(await caches.keys()).filter(k=>/transformers/i.test(k));
-    for(const n of names) await caches.delete(n);
-    toast(names.length?'AI model removed':'No AI model is stored');
+    let n=0;
+    for(const name of (await caches.keys()).filter(k=>/transformers/i.test(k))){
+      const c=await caches.open(name);
+      for(const r of await c.keys()) if(!/opus-mt/.test(r.url)){ await c.delete(r); n++; }   // the translator has its own Remove
+      if(!(await c.keys()).length) await caches.delete(name);
+    }
+    toast(n?'AI model removed':'No AI model is stored');
     updateStorage();
   }catch(e){ toast('Could not remove the model'); }
 }});
@@ -3163,5 +3232,6 @@ restoreReady=true; resolveRestorePending();
   });
 })();
 
+syncTrUI();
 init();
 })();
