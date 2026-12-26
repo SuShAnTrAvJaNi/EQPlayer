@@ -33,6 +33,7 @@ const $=s=>document.querySelector(s);
 const BANDS=[31,62,125,250,500,1000,2000,4000,8000,16000];
 const LBL=['31','62','125','250','500','1k','2k','4k','8k','16k'];
 const NB=BANDS.length, GMAX=12, BQ=1.41;
+const META_V=1;   // bump to re-read tags of songs already in the library
 let eqParam=null;   // parametric-editor state shared by the slider builder and the param bar
 const PRESETS={
   'Flat':[0,0,0,0,0,0,0,0,0,0],
@@ -999,12 +1000,16 @@ function parseFrames(buf,ver,flags,out){
     if(id==='TIT2'||id==='TT2'){ if(!out.title) out.title=decodeText(d.subarray(1),d[0]); }
     else if(id==='TPE1'||id==='TP1'){ if(!out.artist) out.artist=decodeText(d.subarray(1),d[0]); }
     else if(id==='TALB'||id==='TAL'){ if(!out.album) out.album=decodeText(d.subarray(1),d[0]); }
+    else if(id==='TPE2'||id==='TP2'){ if(!out.albumArtist) out.albumArtist=decodeText(d.subarray(1),d[0]); }
+    else if(id==='TRCK'||id==='TRK'){ if(!out.track) out.track=parseInt(decodeText(d.subarray(1),d[0]),10)||null; }
+    else if(id==='TPOS'||id==='TPA'){ if(!out.disc) out.disc=parseInt(decodeText(d.subarray(1),d[0]),10)||null; }
     else if(id==='TXXX'||id==='TXX'){ try{ parseTxxx(d,out); }catch(e){} }
     else if(id==='APIC'||id==='PIC'){ try{ parseApic(d,ver===2?2:ver,out); }catch(e){} }
   }
 }
 async function readTags(file){
-  const out={title:'',artist:'',album:'',cover:null,rgDb:null};
+  const out={title:'',artist:'',album:'',albumArtist:'',track:null,disc:null,cover:null,rgDb:null};
+  try{ if(window.EQMeta&&await window.EQMeta.readContainerTags(file,out)) return out; }catch(e){}
   try{
     const head=new Uint8Array(await file.slice(0,10).arrayBuffer());
     if(head[0]===0x49&&head[1]===0x44&&head[2]===0x33&&head[3]>=2&&head[3]<=4){
@@ -1097,6 +1102,7 @@ const store=(function(){
     async raw(id){ return db?getReq('blobs',id):mem.blobs.get(id); },   // the stored Blob/ArrayBuffer itself (no copy)
     async handle(id){ return db?getReq('handles',id):mem.handles.get(id); },
     async cover(id){ return db?getReq('covers',id):mem.covers.get(id); },
+    async putCover(id,c){ if(!db){ mem.covers.set(id,c); return; } const t=db.transaction(['covers'],'readwrite'); t.objectStore('covers').put(c,id); await txDone(t); },
     async del(id){
       if(!db){ mem.tracks.delete(id); mem.blobs.delete(id); mem.covers.delete(id); mem.handles.delete(id); return; }
       const t=db.transaction(['tracks','blobs','covers','handles'],'readwrite');
@@ -1204,11 +1210,16 @@ function trackRow(t,i,inPl){
   d.querySelector('.a').textContent=[t.artist||'Unknown artist',tag,fol].filter(Boolean).join(' · ');
   return d;
 }
-const groupKey=(t,kind)=>kind==='albums'?(t.album||'Unknown album'):(t.artist||'Unknown artist');
+const groupKey=(t,kind)=>kind==='albums'?(t.album||'Unknown album'):(t.albumArtist||t.artist||'Unknown artist');
+// an album plays by disc and track number; an artist plays album by album
+function groupTracks(kind,key){
+  const v=lib.filter(t=>groupKey(t,kind)===key), M=window.EQMeta;
+  return M?v.sort(kind==='albums'?M.trackOrder:M.albumOrder):v;
+}
 function currentGroupTracks(){
   if(libTab==='folders') return H.tracksInFolder?H.tracksInFolder(lib,folderPath):lib;
   if(libTab==='playlists'&&libGroup){ const pl=byPlaylist(libGroup); return pl?pl.trackIds.map(byId).filter(Boolean):[]; }
-  if(libGroup!==null) return lib.filter(t=>groupKey(t,libTab)===libGroup);
+  if(libGroup!==null) return groupTracks(libTab,libGroup);
   return [];
 }
 function updateLibHead(){
@@ -1280,7 +1291,7 @@ function renderLibList(){
     });
     lvl.files.forEach((t,i)=>{ libIds.push(t.id); frag.appendChild(trackRow(t,i)); });
   } else if(libTab==='songs'||libGroup!==null){
-    const v=libGroup!==null?lib.filter(t=>groupKey(t,libTab)===libGroup):lib;
+    const v=libGroup!==null?groupTracks(libTab,libGroup):lib;
     v.forEach((t,i)=>{ libIds.push(t.id); frag.appendChild(trackRow(t,i)); });
   } else {
     const m=new Map();
@@ -1289,7 +1300,7 @@ function renderLibList(){
       const arr=m.get(k), d=document.createElement('div'); d.className='track grp'; d.dataset.g=k;
       d.innerHTML='<span class="num"><span class="gi">♪</span></span><span class="info"><span class="t"></span><span class="a"></span></span><button class="gplay" aria-label="Play group">▶</button><span class="chev">›</span>';
       d.querySelector('.t').textContent=k;
-      d.querySelector('.a').textContent=arr.length+' song'+(arr.length>1?'s':'')+(libTab==='albums'&&arr[0].artist?' · '+arr[0].artist:'');
+      d.querySelector('.a').textContent=arr.length+' song'+(arr.length>1?'s':'')+(libTab==='albums'&&(arr[0].albumArtist||arr[0].artist)?' · '+(arr[0].albumArtist||arr[0].artist):'');
       frag.appendChild(d);
     });
   }
@@ -1298,7 +1309,7 @@ function renderLibList(){
 function renderSearch(){
   const q=filter.trim().toLowerCase(); searchEl.innerHTML=''; searchIds=[];
   if(!q){ searchEl.innerHTML='<div class="empty">Type to search your library</div>'; return; }
-  const v=lib.filter(t=>[t.title,t.artist,t.album,t.folder,t.name].map(x=>x||'').join(' ').toLowerCase().includes(q));
+  const v=lib.filter(t=>[t.title,t.artist,t.albumArtist,t.album,t.folder,t.name].map(x=>x||'').join(' ').toLowerCase().includes(q));
   if(!v.length){ searchEl.innerHTML='<div class="empty">No songs match your search</div>'; return; }
   const frag=document.createDocumentFragment();
   v.forEach((t,i)=>{ searchIds.push(t.id); frag.appendChild(trackRow(t,i)); });
@@ -1377,7 +1388,7 @@ listEl.addEventListener('click',e=>{
       let tracks=[];
       if(g.classList.contains('folder-row')) tracks=H.tracksInFolder?H.tracksInFolder(lib,folderPath.concat(g.dataset.folder)):[];
       else if(g.classList.contains('pl-row')){ const pl=byPlaylist(g.dataset.g); tracks=pl?pl.trackIds.map(byId).filter(Boolean):[]; }
-      else tracks=lib.filter(t=>groupKey(t,libTab)===g.dataset.g);
+      else tracks=groupTracks(libTab,g.dataset.g);
       if(tracks.length){ ensureUnlocked(); queue=tracks.map(t=>t.id); qsrc='custom'; ls.set('eqp-queue',null); loadTrack(queue[0],{play:true}); }
       return;
     }
@@ -1790,7 +1801,7 @@ async function addFiles(files,lrcMaps){
       const st=stemOf(f.name);
       const lf=lrcMaps&&(lrcMaps.exact?lrcMaps.exact.get(fld+'|'+st)||lrcMaps.stem.get(st):lrcMaps.get(st));
       const lrcText=lf?(await lf.text()).slice(0,200000):'';
-      const rec={source:'local',folder:fld,rgDb:tags.rgDb,lrc:lrcText,name:f.name,title:tags.title||f.name.replace(/\.[^.]+$/,''),artist:tags.artist||'',album:tags.album||'',size:f.size,mime:f.type||'',added:Date.now()};
+      const rec={source:'local',meta:META_V,albumArtist:tags.albumArtist,track:tags.track,disc:tags.disc,folder:fld,rgDb:tags.rgDb,lrc:lrcText,name:f.name,title:tags.title||f.name.replace(/\.[^.]+$/,''),artist:tags.artist||'',album:tags.album||'',size:f.size,mime:f.type||'',added:Date.now()};
       let id;
       try{ id=await store.add(rec,f,tags.cover); }       // store the File itself: no whole-file ArrayBuffer in memory
       catch(e1){
@@ -1859,7 +1870,7 @@ if(typeof window.showDirectoryPicker==='function'){
         const st=stemOf(it.name);
         const lh=lrcExact.get(it.folder+'|'+st)||lrcStem.get(st);
         const lrcText=lh?(await (await lh.getFile()).text()).slice(0,200000):'';
-        const rec={source:'local',zeroCopy:true,folder:it.folder,rgDb:tags.rgDb,lrc:lrcText,name:it.name,title:tags.title||it.name.replace(/\.[^.]+$/,''),artist:tags.artist||'',album:tags.album||'',size:f.size,mime:f.type||'',added:Date.now()};
+        const rec={source:'local',meta:META_V,albumArtist:tags.albumArtist,track:tags.track,disc:tags.disc,zeroCopy:true,folder:it.folder,rgDb:tags.rgDb,lrc:lrcText,name:it.name,title:tags.title||it.name.replace(/\.[^.]+$/,''),artist:tags.artist||'',album:tags.album||'',size:f.size,mime:f.type||'',added:Date.now()};
         const id=await store.addHandle(rec,it.entry,tags.cover);
         rec.id=id; lib.push(rec); added.push(id);
         if(added.length%8===0){ syncQueue(); renderList(); }
@@ -1918,6 +1929,36 @@ async function updateStorage(){
   if(!busyAdding) $('#storTxt').textContent=txt;
   $('#clear').disabled=!lib.length;
   $('#storBar').style.width=Math.max(stored?1.5:0,pct)+'%';
+}
+
+/* Songs added by an older version have no track numbers or FLAC/M4A tags: read them once, in the background.
+   Linked songs are only read if the folder permission is already granted (no prompt at start-up). */
+async function refreshTags(){
+  let changed=0;
+  for(const t of lib.slice()){
+    if(isStreamTrack(t)||t.meta===META_V) continue;
+    try{
+      let file=null;
+      if(t.zeroCopy){
+        const h=await store.handle(t.id);
+        if(h&&(!h.queryPermission||await h.queryPermission({mode:'read'})==='granted')) file=await h.getFile();
+      }else{
+        const v=await store.raw(t.id);
+        if(v) file=v instanceof Blob?v:new Blob([v]);
+      }
+      if(!file) continue;
+      const tags=await readTags(file);
+      if(!lib.includes(t)) continue;   // removed while we were reading it
+      if(tags.title&&t.title===t.name.replace(/\.[^.]+$/,'')) t.title=tags.title;
+      ['artist','album','albumArtist','track','disc','rgDb'].forEach(k=>{ if((t[k]==null||t[k]==='')&&tags[k]!=null&&tags[k]!=='') t[k]=tags[k]; });
+      if(tags.cover&&!(await store.cover(t.id))) await store.putCover(t.id,tags.cover);
+      t.meta=META_V;
+      if(!lib.includes(t)) continue;
+      await store.putTrack(t); changed++;
+    }catch(e){}   // tried again next time
+  }
+  if(changed) renderList();
+  return changed;
 }
 
 /* ---------- transport ---------- */
@@ -3106,6 +3147,7 @@ async function init(){
   if(libOk&&store.persistent){ try{ pruneOrphans(); }catch(e){} }
   syncQueue(); renderList(); updateStorage();
   initGlue();
+  if(libOk) refreshTags();
   // restore the last song and position (paused; only this one song is read from storage)
   const last=ls.get('eqp-last',null);
   if(last&&byId(last.id)){ const lt=byId(last.id); if(isStreamTrack(lt)) loadTrack(last.id,{play:false,pos:last.pos||0}); else primeLast(lt,last.pos||0); }
