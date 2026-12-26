@@ -41,5 +41,24 @@ const titles = 'queue.map(i=>byId(i).title)';
     assert.deepStrictEqual(await p.ev('lib.map(t=>t.track)'), [3, 1, 2]);
     assert.strictEqual(await p.ev('lib[0].albumArtist'), 'Band');
   });
+  await t.test('a play is counted after half the song, and not by seeking', async () => {
+    const p = await h.page(); await p.add([tone('one.mp3', 6), tone('two.mp3', 30)]);
+    await p.ev('loadTrack(lib[1].id,{play:true})'); await h.W(700);
+    await p.ev('audio.currentTime=28'); await h.W(700);
+    assert.ok(!(await p.ev('lib[1].plays')), 'seeking to the end counted as a play');
+    await p.ev('loadTrack(lib[0].id,{play:true})'); await h.W(5000);
+    assert.strictEqual(await p.ev('lib[0].plays'), 1);
+    await p.ev("setLibTab('most')");
+    assert.match(await p.ev('listEl.querySelector(".track .a").textContent'), /^1 play/);
+    await p.reload(); await h.W(1500);
+    assert.strictEqual(await p.ev('lib[0].plays'), 1, 'the count was not saved');
+    assert.strictEqual(await p.ev('buildBackup().plays.length'), 1);
+  });
+
+  await t.test('Recent lists the newest songs first', async () => {
+    const p = await h.page(); await p.add([tone('old.mp3', 3)]); await p.add([tone('new.mp3', 3)]);
+    await p.ev("setLibTab('recent')");
+    assert.deepStrictEqual(await p.ev('libIds.map(i=>byId(i).name)'), ['new.mp3', 'old.mp3']);
+  });
   await h.close(); t.done();
 })();

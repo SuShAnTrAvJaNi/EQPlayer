@@ -1297,6 +1297,9 @@ function trackRow(t,i,inPl){
   d.querySelector('.a').textContent=[t.artist||'Unknown artist',tag,fol].filter(Boolean).join(' · ');
   return d;
 }
+const LIST_MAX=100;
+const recentTracks=()=>lib.filter(t=>t.added).sort((a,b)=>b.added-a.added||a.id-b.id).slice(0,LIST_MAX);
+const mostPlayed=()=>lib.filter(t=>t.plays>0).sort((a,b)=>b.plays-a.plays||(b.lastPlayed||0)-(a.lastPlayed||0)).slice(0,LIST_MAX);
 const groupKey=(t,kind)=>kind==='albums'?(t.album||'Unknown album'):(t.albumArtist||t.artist||'Unknown artist');
 // an album plays by disc and track number; an artist plays album by album
 function groupTracks(kind,key){
@@ -1364,6 +1367,16 @@ function renderLibList(){
     const v=lib.filter(t=>favs.has(t.id));
     if(!v.length){ listEl.innerHTML='<div class="empty">No favorites yet.<br>Tap the ♥ button in Now Playing to add songs here.</div>'; return; }
     v.forEach((t,i)=>{ libIds.push(t.id); frag.appendChild(trackRow(t,i)); });
+  } else if(libTab==='recent'){
+    recentTracks().forEach((t,i)=>{ libIds.push(t.id); frag.appendChild(trackRow(t,i)); });
+  } else if(libTab==='most'){
+    const v=mostPlayed();
+    if(!v.length){ listEl.innerHTML='<div class="empty">Nothing counted yet.<br>A song counts once you have listened to half of it.</div>'; return; }
+    v.forEach((t,i)=>{
+      const row=trackRow(t,i), sub_=row.querySelector('.a');
+      sub_.textContent=t.plays+(t.plays===1?' play · ':' plays · ')+sub_.textContent;
+      libIds.push(t.id); frag.appendChild(row);
+    });
   } else if(libTab==='folders'){
     const lvl=H.listFolderLevel?H.listFolderLevel(lib,folderPath):{folders:[],files:lib};
     if(!lvl.folders.length&&!lvl.files.length){
@@ -2048,6 +2061,26 @@ async function refreshTags(){
   return changed;
 }
 
+/* ---------- play counts ----------
+   A song counts after half of it (or 4 minutes) has really been heard: seeking past it does not count. */
+let heard={id:null,at:0,sec:0,done:false};
+function playTick(){
+  if(curId==null||isPausedNow()) return;
+  const t=byId(curId), at=nowTime(), dur=nowDur()||(t&&t.duration)||0;
+  if(!t||!dur) return;
+  if(heard.id!==curId) heard={id:curId,at,sec:0,done:false};
+  else if(at<2&&heard.at>dur-3) heard={id:curId,at,sec:0,done:false};   // repeat-one started it again
+  const step=at-heard.at; heard.at=at;
+  if(step>0&&step<=2.5) heard.sec+=step;
+  if(!heard.done&&heard.sec>=Math.min(dur/2,240)){
+    heard.done=true;
+    t.plays=(t.plays||0)+1; t.lastPlayed=Date.now();
+    store.putTrack(t).catch(()=>{});
+    if(libTab==='most') renderLibList();
+  }
+}
+setInterval(playTick,500);
+
 /* ---------- transport ---------- */
 const ICON={
   play:'<svg class="f" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
@@ -2276,7 +2309,7 @@ decks.forEach(el=>{
   });
   el.addEventListener('timeupdate',()=>{
     if(el!==audio) return;
-    msPos();
+    msPos(); playTick();
     if(!seeking){ $('#cur').textContent=fmtTime(audio.currentTime); if(audio.duration) setSeek(Math.round(audio.currentTime/audio.duration*1000)); }
     if(prefs.xfade>0&&!xfading&&wantPlay&&!curIsStream()&&prefs.repeat!==2&&isFinite(audio.duration)&&audio.duration>prefs.xfade+2){
       const wallRem=audio.duration-audio.currentTime;
@@ -3252,12 +3285,19 @@ function buildBackup(){
     app:'eqplayer-backup', version:1, exported:new Date().toISOString(), settings,
     favs:[...favs].map(byId).filter(Boolean).map(trackKey),
     playlists:playlists.map(p=>({name:p.name,keys:p.trackIds.map(byId).filter(Boolean).map(trackKey)})),
+    plays:lib.filter(t=>t.plays>0).map(t=>[trackKey(t),t.plays,t.lastPlayed||0]),
     streams:lib.filter(isStreamTrack).map(t=>{ const c=Object.assign({},t); delete c.id; return c; })
   };
+}
+// restoring keeps the larger count, so importing the same backup twice does not double it
+function restorePlays(t,n,last){
+  n=Math.floor(+n)||0; if(n<=(t.plays||0)) return;
+  t.plays=n; t.lastPlayed=Math.max(t.lastPlayed||0,+last||0); store.putTrack(t).catch(()=>{});
 }
 function resolveRestorePending(){
   const rp=restorePending; if(!rp) return;
   const byKey=new Map(lib.map(t=>[trackKey(t),t.id]));
+  rp.plays=(rp.plays||[]).filter(([k,n,last])=>{ const t=byId(byKey.get(k)); if(!t) return true; restorePlays(t,n,last); return false; });
   let changed=false;
   rp.favs=(rp.favs||[]).filter(k=>{ const id=byKey.get(k); if(id==null) return true; favs.add(id); changed=true; return false; });
   if(changed) ls.set('eqp-favs',[...favs]);
@@ -3268,7 +3308,7 @@ function resolveRestorePending(){
     return e.keys.length?e:null;
   }).filter(Boolean);
   if(plChanged) savePlaylists();
-  if(!rp.favs.length&&!rp.pls.length){ restorePending=null; ls.set('eqp-restore-pending',null); } else ls.set('eqp-restore-pending',rp);
+  if(!rp.favs.length&&!rp.pls.length&&!rp.plays.length){ restorePending=null; ls.set('eqp-restore-pending',null); } else ls.set('eqp-restore-pending',rp);
   if(changed||plChanged) try{ renderList(); }catch(e){}
 }
 async function applyBackup(b){
@@ -3280,7 +3320,11 @@ async function applyBackup(b){
       .map(r=>{ const c=Object.assign({},r); delete c.id; return c; });
     const added=recs.length?(await addStreamRecords(recs)).added:0;
     const byKey=new Map(lib.map(t=>[trackKey(t),t.id]));
-    const miss={favs:[],pls:[]};
+    const miss={favs:[],pls:[],plays:[]};
+    (Array.isArray(b.plays)?b.plays:[]).forEach(e=>{
+      if(!Array.isArray(e)) return;
+      const t=byId(byKey.get(e[0])); if(t) restorePlays(t,e[1],e[2]); else miss.plays.push(e);
+    });
     (Array.isArray(b.favs)?b.favs:[]).forEach(k=>{ const id=byKey.get(k); if(id!=null) favs.add(id); else miss.favs.push(k); });
     ls.set('eqp-favs',[...favs]);
     (Array.isArray(b.playlists)?b.playlists:[]).forEach(e=>{
@@ -3293,7 +3337,7 @@ async function applyBackup(b){
       if(keys.length) miss.pls.push({id:pl.id,keys});
     });
     savePlaylists();
-    if(miss.favs.length||miss.pls.length){ restorePending=miss; ls.set('eqp-restore-pending',miss); }
+    if(miss.favs.length||miss.pls.length||miss.plays.length){ restorePending=miss; ls.set('eqp-restore-pending',miss); }
     toast('Backup restored'+(added?' · '+added+' streamed songs':'')+(miss.favs.length||miss.pls.length?' · add your music files to finish':'')+' · reloading…',3000);
     setTimeout(()=>restoreReload(),1400);
   }catch(e){ restoring=false; toast('Could not restore the backup'); }

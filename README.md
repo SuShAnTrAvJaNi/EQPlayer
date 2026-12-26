@@ -72,6 +72,8 @@ The e2e tests run the real app in headless Chrome with generated audio files and
 
 ## Notes
 
+- Library → **Recent** lists the last 100 songs added. **Most Played** counts a song once half of it (or 4 minutes) has been heard; the counts are part of Backup.
+
 - **Headphone crossfeed** (EQ & DSP → Tone) feeds a little of each channel to the other ear, low-passed and slightly delayed. It is off by default and saved with presets.
 - On iPhone and iPad the app asks Safari for a music playback session (`navigator.audioSession`, where supported), so the silent switch should not mute it. This needs checking on a real device.
 
