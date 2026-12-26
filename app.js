@@ -74,6 +74,7 @@ else {
 }
 const REV_TYPES=['Off','Room','Auditorium','Great Hall','Stadium'];
 state.bal=clamp(+state.bal||0,-100,100);
+state.xfeed=clamp(Math.round(+state.xfeed||0),0,3);
 state.width=isFinite(+state.width)&&state.width!=null?clamp(+state.width,0,200):100;
 state.revType=REV_TYPES.includes(state.revType)?state.revType:'Off';
 state.revMix=isFinite(+state.revMix)&&state.revMix!=null?clamp(+state.revMix,0,100):35;
@@ -97,6 +98,7 @@ addEventListener('pagehide',flushSaves); document.addEventListener('visibilitych
 */
 const AC=window.AudioContext||window.webkitAudioContext;
 let ac; try{ac=new AC({latencyHint:'playback'});}catch(e){ac=new AC();}
+try{ if(navigator.audioSession) navigator.audioSession.type='playback'; }catch(e){}
 const audioA=new Audio(); audioA.preload='auto';
 const audioB=new Audio(); audioB.preload='auto';
 const decks=[audioA,audioB];
@@ -145,7 +147,18 @@ mSide.connect(wGain); wGain.connect(wInv);
 mMid.connect(sumL); wGain.connect(sumL); mMid.connect(sumR); wInv.connect(sumR);                                      // L=M+wS  R=M-wS
 sumL.connect(balL); sumR.connect(balR); balL.connect(wMerge,0,0); balR.connect(wMerge,0,1);
 const revConv=ac.createConvolver(), revWet=ac.createGain(), revDry=ac.createGain(); revWet.gain.value=0;
-wMerge.connect(revDry); revDry.connect(limiterIn); wMerge.connect(revConv); revConv.connect(revWet); revWet.connect(limiterIn);
+/* headphone crossfeed: each ear also gets the other channel, low-passed and slightly late, as speakers would give */
+const XFEED=[0,0.25,0.4,0.6];
+const cfSplit=ac.createChannelSplitter(2), cfMerge=ac.createChannelMerger(2);
+const cfSides=[0,1].map(c=>{
+  const direct=mkShelf('highshelf',700), dg=mono(), lp=ac.createBiquadFilter(), delay=ac.createDelay(0.01), cg=mono();
+  lp.type='lowpass'; lp.frequency.value=700; lp.Q.value=-3; delay.delayTime.value=0.0003; cg.gain.value=0;
+  cfSplit.connect(direct,c); direct.connect(dg); dg.connect(cfMerge,0,c);
+  cfSplit.connect(lp,c); lp.connect(delay); delay.connect(cg); cg.connect(cfMerge,0,1-c);
+  return {direct,dg,cg};
+});
+wMerge.connect(cfSplit);
+cfMerge.connect(revDry); revDry.connect(limiterIn); cfMerge.connect(revConv); revConv.connect(revWet); revWet.connect(limiterIn);
 const REV={Room:{dec:.55,pd:.004},Auditorium:{dec:1.5,pd:.012},'Great Hall':{dec:2.8,pd:.02},Stadium:{dec:4.4,pd:.03}};
 const REV_INFO={Off:'Reverb is off',Room:'Small room · 0.5 s',Auditorium:'Concert room · 1.5 s','Great Hall':'Large hall · 2.8 s',Stadium:'Open arena · 4.4 s'};
 const impCache={}; let curRev=null, revSwapT=0, revBusy=false;
@@ -165,6 +178,9 @@ function applyFx(){
   const t=ac.currentTime, b=state.bal;
   balL.gain.setTargetAtTime(b>0?1-b/100:1,t,0.02); balR.gain.setTargetAtTime(b<0?1+b/100:1,t,0.02);
   wGain.gain.setTargetAtTime(state.width/100,t,0.02);
+  // bass stays at the same level (direct + cross = 1); the shelf gives the treble back what the direct path lost
+  const k=XFEED[state.xfeed];
+  cfSides.forEach(s=>{ s.dg.gain.setTargetAtTime(1/(1+k),t,0.02); s.cg.gain.setTargetAtTime(k/(1+k),t,0.02); s.direct.gain.setTargetAtTime(20*Math.log10(1+k),t,0.02); });
   const m=state.revType==='Off'?0:state.revMix/100;
   if(state.revType!==curRev){
     // swapping the impulse while it is audible clicks: fade the wet signal out, swap, fade back in
@@ -493,6 +509,7 @@ function syncUI(){
   $('#auto').classList.toggle('on',state.auto);
   $('#autoM').classList.toggle('on',state.auto);
   syncBal(); syncWidth(); syncRevMix();
+  document.querySelectorAll('#xfPills button').forEach(b=>{ b.classList.toggle('on',+b.dataset.x===state.xfeed); b.setAttribute('aria-pressed',+b.dataset.x===state.xfeed?'true':'false'); });
   document.querySelectorAll('#rvPills button').forEach(b=>b.classList.toggle('on',b.dataset.r===state.revType));
   $('#rvInfo').textContent=REV_INFO[state.revType]||'';
   $('#knRevMix').classList.toggle('dis',state.revType==='Off');
@@ -507,7 +524,7 @@ function toggleAuto(){
 $('#auto').onclick=toggleAuto;
 $('#reset').onclick=()=>{
   state.gains=Array(NB).fill(0);state.freqs=BANDS.slice();state.qs=Array(NB).fill(BQ);state.types=Array(NB).fill('peaking');
-  state.pre=0;state.bass=0;state.treble=0;state.bal=0;state.width=100;state.auto=true;state.bypass=false;state.revType='Off';state.revMix=35;
+  state.pre=0;state.bass=0;state.treble=0;state.bal=0;state.width=100;state.xfeed=0;state.auto=true;state.bypass=false;state.revType='Off';state.revMix=35;
   applying=true; setBypassGains(); update(); applying=false; renderPresetSelect('b:Flat');
 };
 
@@ -545,6 +562,7 @@ function applyPreset(v,isAuto){
     state.bass=typeof p.bass==='number'?clamp(p.bass,-GMAX,GMAX):0; state.treble=typeof p.treble==='number'?clamp(p.treble,-GMAX,GMAX):0;
     if(typeof p.bal==='number'&&isFinite(p.bal)) state.bal=clamp(p.bal,-100,100);
     if(typeof p.width==='number'&&isFinite(p.width)) state.width=clamp(p.width,0,200);
+    if(typeof p.xfeed==='number'&&isFinite(p.xfeed)) state.xfeed=clamp(Math.round(p.xfeed),0,3);
     if(REV_TYPES.includes(p.revType)) state.revType=p.revType;
     if(typeof p.revMix==='number'&&isFinite(p.revMix)) state.revMix=clamp(p.revMix,0,100);
   }
@@ -568,7 +586,7 @@ $('#savePreset').onclick=()=>{
     name=name.replace(/[\u0000-\u001f\u007f]/g,'').trim().slice(0,30);
     if(!name) return toast('Give the preset a name');
     if(name==='__proto__') return toast('Choose another name');
-    const snap={gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,revType:state.revType,revMix:state.revMix};
+    const snap={gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,xfeed:state.xfeed,revType:state.revType,revMix:state.revMix};
     const store_=()=>{
       customPresets[name]=snap;
       ls.set('eqp-presets10',customPresets);
@@ -618,7 +636,7 @@ $('#presetIn').onchange=async e=>{
 $('#expPreset').onclick=()=>{
   const cur=presetSel.value;
   const name=(cur&&cur.slice(2))||'EQ-Preset';
-  const payload={name,gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,revType:state.revType,revMix:state.revMix};
+  const payload={name,gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,xfeed:state.xfeed,revType:state.revType,revMix:state.revMix};
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
   const a=document.createElement('a'); a.href=url; a.download=name.replace(/[^a-z0-9_-]+/gi,'_')+'.json';
   document.body.appendChild(a); a.click(); a.remove();
@@ -727,6 +745,7 @@ function setEqMode(m){
 }
 document.querySelectorAll('#eqModes button').forEach(b=>b.onclick=()=>setEqMode(b.dataset.m));
 document.querySelectorAll('#rvPills button').forEach(b=>b.onclick=()=>{ state.revType=b.dataset.r; applying=true; update(); applying=false; });
+document.querySelectorAll('#xfPills button').forEach(b=>b.onclick=()=>{ state.xfeed=+b.dataset.x; applying=true; update(); applying=false; });
 let userNavigated=false;
 function initUI(){ setEqMode(prefs.eqm); setLibTab('songs'); if(!userNavigated) setTab('library'); }
 

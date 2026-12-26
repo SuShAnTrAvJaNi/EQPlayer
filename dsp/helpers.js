@@ -126,6 +126,7 @@
       treble: typeof p.treble === 'number' && isFinite(p.treble) ? clamp(p.treble, -12, 12) : 0,
       bal: typeof p.bal === 'number' && isFinite(p.bal) ? clamp(p.bal, -100, 100) : undefined,
       width: typeof p.width === 'number' && isFinite(p.width) ? clamp(p.width, 0, 200) : undefined,
+      xfeed: typeof p.xfeed === 'number' && isFinite(p.xfeed) ? clamp(Math.round(p.xfeed), 0, 3) : undefined,
       revType: typeof p.revType === 'string' ? p.revType : undefined,
       revMix: typeof p.revMix === 'number' && isFinite(p.revMix) ? clamp(p.revMix, 0, 100) : undefined
     };

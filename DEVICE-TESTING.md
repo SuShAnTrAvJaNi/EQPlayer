@@ -11,6 +11,9 @@ The automated tests cover logic with generated audio and fake streaming back end
 - [ ] Output device picker (Chrome/Edge/Android) switches output; per-device EQ applies.
 
 ## EQ and sound
+- [ ] iPhone: playback continues with the screen locked, for a whole album, and with the silent switch on.
+- [ ] Headphones: crossfeed Light/Medium/Strong narrows hard-panned songs without a click or a level jump.
+- [ ] Touch: with Param open, the points on the graph can be dragged without scrolling the page.
 - [ ] A/B bypass is clean (no click, no doubled level) at launch and after reload.
 - [ ] Switching reverb type has no click. Presets save, ask before replacing, and import with "(2)" on a name clash.
 - [ ] Headroom: a +9 dB boost does not clip.

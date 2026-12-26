@@ -76,5 +76,17 @@ const { launch, runner } = require('./harness');
     assert.ok(await p.ev('state.qs[4]>1.41'), 'wheel did not raise Q');
     await p.ev('$("#reset").click()');
   });
+  await t.test('crossfeed keeps bass level, sends some to the other ear, and is off by default', async () => {
+    const p = await h.page();
+    assert.deepStrictEqual(await p.ev('[state.xfeed,cfSides[0].cg.gain.value,cfSides[0].dg.gain.value]'), [0, 0, 1]);
+    await p.ev('document.querySelector("#xfPills [data-x=\\"2\\"]").click()'); await h.W(400);
+    const [c, d, shelf] = await p.ev('[cfSides[0].cg.gain.value,cfSides[0].dg.gain.value,cfSides[0].direct.gain.value]');
+    assert.ok(c > 0.25 && Math.abs(c + d - 1) < 0.01, `direct ${d} + cross ${c}`);
+    assert.ok(Math.abs(shelf - 20 * Math.log10(1.4)) < 0.1, 'treble is not made up: ' + shelf);
+    await p.reload(); await h.W(800);
+    assert.strictEqual(await p.ev('state.xfeed'), 2);
+    await p.ev('$("#reset").click()');
+    assert.strictEqual(await p.ev('state.xfeed'), 0);
+  });
   await h.close(); t.done();
 })();

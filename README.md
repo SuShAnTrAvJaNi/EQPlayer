@@ -72,6 +72,9 @@ The e2e tests run the real app in headless Chrome with generated audio files and
 
 ## Notes
 
+- **Headphone crossfeed** (EQ & DSP → Tone) feeds a little of each channel to the other ear, low-passed and slightly delayed. It is off by default and saved with presets.
+- On iPhone and iPad the app asks Safari for a music playback session (`navigator.audioSession`, where supported), so the silent switch should not mute it. This needs checking on a real device.
+
 - With **Param** open, drag the points on the graph to set each band's frequency and gain. The mouse wheel changes Q.
 
 - Each parametric band can be a peak, low or high shelf, high or low pass, or notch. Pass and notch filters have no gain, so their fader is inactive. AutoEQ `HP`, `HPQ`, `LP`, `LPQ` and `NO` lines import too.
