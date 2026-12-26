@@ -70,7 +70,7 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
 <section class="screen card" id="sLibrary">
   <h1 class="ltitle">Library</h1>
   <div class="row lib-top">
-    <div class="pills" id="libTabs"><button data-lt="songs" class="on">All Songs</button><button data-lt="folders">Folders</button><button data-lt="albums">Albums</button><button data-lt="artists">Artists</button><button data-lt="favs">Favorites</button><button data-lt="playlists">Playlists</button></div>
+    <div class="pills" id="libTabs"><button data-lt="songs" class="on">All Songs</button><button data-lt="folders">Folders</button><button data-lt="albums">Albums</button><button data-lt="artists">Artists</button><button data-lt="favs">Favorites</button><button data-lt="recent">Recent</button><button data-lt="most">Most Played</button><button data-lt="playlists">Playlists</button></div>
   </div>
   <div class="row lib-acts">
     <label class="btn primary" for="files" id="addLbl">＋ Add MP3s</label>
@@ -78,9 +78,10 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
     <button id="mountFolder" title="Link a folder directly from disk without copying files" hidden>Link folder</button>
     <input type="file" id="files" accept="audio/mpeg,audio/mp3,audio/*,.mp3,.lrc" multiple>
     <input type="file" id="folderIn" webkitdirectory directory multiple>
+    <input type="file" id="m3uIn" accept=".m3u,.m3u8,audio/x-mpegurl,audio/mpegurl" hidden>
     <input type="file" id="presetIn" accept=".json,.txt,application/json,text/plain" hidden>
   </div>
-  <div class="row" id="libCrumb"><button id="libBack">‹ Back</button><span id="libTitle"></span><button id="libPlayAll" hidden>▶ Play</button><button id="libAddToPl" hidden>＋ Playlist</button><button id="plRename" hidden>Rename</button><button id="plDel" class="danger" hidden>Delete</button></div>
+  <div class="row" id="libCrumb"><button id="libBack">‹ Back</button><span id="libTitle"></span><button id="libPlayAll" hidden>▶ Play</button><button id="libAddToPl" hidden>＋ Playlist</button><button id="plExport" hidden>Export</button><button id="plRename" hidden>Rename</button><button id="plDel" class="danger" hidden>Delete</button></div>
   <div class="list" id="list"><div class="empty">Loading…</div></div>
   <div class="row">
     <div class="stor"><div class="bar"><div id="storBar"></div></div><div class="txt" id="storTxt">Library</div></div>
@@ -126,6 +127,9 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
           <option value="peaking">Peak</option>
           <option value="lowshelf">Low Shelf</option>
           <option value="highshelf">High Shelf</option>
+          <option value="highpass">High Pass</option>
+          <option value="lowpass">Low Pass</option>
+          <option value="notch">Notch</option>
         </select>
         <button id="pResetBand">Reset band</button>
         <button id="pClose" aria-label="Close parametric editor"><svg class="s" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
@@ -151,6 +155,8 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
         <div class="kn" id="knBal"></div>
         <div class="kn" id="knWidth"></div>
       </div>
+      <span class="lab" id="xfLab">Headphone crossfeed</span>
+      <div class="rvpills" id="xfPills" role="group" aria-labelledby="xfLab"><button data-x="0">Off</button><button data-x="1">Light</button><button data-x="2">Medium</button><button data-x="3">Strong</button></div>
     </div>
   </div>
 
@@ -291,6 +297,7 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
 
 <script src="config.js"></script>
 <script src="dsp/helpers.js"></script>
+<script src="library/meta.js"></script>
 <script src="lyrics/engine.js"></script>
 <script src="lyrics/translit.js"></script>
 <script src="lyrics/translator.js"></script>

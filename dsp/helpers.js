@@ -20,6 +20,9 @@
     const s = String(raw || '').trim().toLowerCase();
     if (s === 'lsc' || s === 'ls' || s === 'lowshelf' || s === 'low_shelf') return 'lowshelf';
     if (s === 'hsc' || s === 'hs' || s === 'highshelf' || s === 'high_shelf') return 'highshelf';
+    if (s === 'hp' || s === 'hpq' || s === 'highpass' || s === 'high_pass') return 'highpass';
+    if (s === 'lp' || s === 'lpq' || s === 'lowpass' || s === 'low_pass') return 'lowpass';
+    if (s === 'no' || s === 'notch') return 'notch';
     return 'peaking';
   }
 
@@ -43,24 +46,29 @@
 
       // Filter 1: ON PK Fc 105 Hz Gain 4.8 dB Q 0.71
       const fm = line.match(
-        /^Filter(?:\s+\d+)?\s*:\s*(ON|OFF)\s+(PK|PEAKING|LSC|LS|LOWSHELF|HSC|HS|HIGHSHELF)\s+Fc\s+(\d+(?:[.,]\d+)?)\s*(?:Hz)?\s+Gain\s+([+-]?\d+(?:[.,]\d+)?)\s*(?:dB)?(?:\s+Q\s+(\d+(?:[.,]\d+)?))?/i
+        /^Filter(?:\s+\d+)?\s*:\s*(ON|OFF)\s+(PK|PEAKING|LSC|LS|LOWSHELF|HSC|HS|HIGHSHELF|HPQ|HP|LPQ|LP|NO|NOTCH)\s+Fc\s+(\d+(?:[.,]\d+)?)\s*(?:Hz)?(?:\s+Gain\s+([+-]?\d+(?:[.,]\d+)?)\s*(?:dB)?)?(?:\s+Q\s+(\d+(?:[.,]\d+)?))?/i
       );
       if (fm) {
         if (fm[1].toUpperCase() === 'OFF') continue;
         const freq = clamp(parseFloat(fm[3].replace(',', '.')), 20, 20000);
-        const gain = clamp(parseFloat(fm[4].replace(',', '.')), -12, 12);
-        const q = fm[5] ? clamp(parseFloat(fm[5].replace(',', '.')), 0.2, 12) : 1.41;
-        found.push({ type: normType(fm[2]), freq, gain, q });
+        const type = normType(fm[2]);
+        const pass = type === 'highpass' || type === 'lowpass';
+        if (!fm[4] && !pass && type !== 'notch') continue; // a peak or shelf without a gain is not a filter
+        const gain = fm[4] ? clamp(parseFloat(fm[4].replace(',', '.')), -12, 12) : 0;
+        const q = fm[5] ? clamp(parseFloat(fm[5].replace(',', '.')), 0.2, 12) : pass ? 0.71 : 1.41;
+        found.push({ type, freq, gain, q });
       }
     }
 
     if (!found.length && !hasPre) return null;
 
+    const weight = (x) => (/pass|notch/.test(x.type) ? 100 : Math.abs(x.gain));
     let selected = found.slice();
     if (selected.length > 10) {
       selected = selected
         .slice()
-        .sort((a, b) => Math.abs(b.gain) - Math.abs(a.gain))
+        // pass and notch filters have no gain but shape the sound the most, so they rank first
+        .sort((a, b) => weight(b) - weight(a))
         .slice(0, 10)
         .sort((a, b) => a.freq - b.freq);
     } else {
@@ -118,6 +126,7 @@
       treble: typeof p.treble === 'number' && isFinite(p.treble) ? clamp(p.treble, -12, 12) : 0,
       bal: typeof p.bal === 'number' && isFinite(p.bal) ? clamp(p.bal, -100, 100) : undefined,
       width: typeof p.width === 'number' && isFinite(p.width) ? clamp(p.width, 0, 200) : undefined,
+      xfeed: typeof p.xfeed === 'number' && isFinite(p.xfeed) ? clamp(Math.round(p.xfeed), 0, 3) : undefined,
       revType: typeof p.revType === 'string' ? p.revType : undefined,
       revMix: typeof p.revMix === 'number' && isFinite(p.revMix) ? clamp(p.revMix, 0, 100) : undefined
     };

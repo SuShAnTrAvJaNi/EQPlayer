@@ -12,6 +12,7 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `index.html` | Markup and layout |
 | `styles.css` | All styling (Liquid Glass look, themes, motion switch) |
 | `app.js` | The player: audio graph, library, queue, Settings, import |
+| `library/meta.js` | FLAC and M4A tag readers, album ordering |
 | `config.js` | Build-time settings (client IDs, model name, URLs) |
 | `lyrics/engine.js` | Lyrics pipeline: ID3 SYLT/USLT, `.lrc`, LRCLIB, Whisper hand-off |
 | `lyrics/translator.js`, `lyrics/translator-worker.js` | Optional offline Hindi/English translator (Helsinki-NLP OPUS-MT) |
@@ -70,6 +71,19 @@ These also run on every push through GitHub Actions (`.github/workflows/test.yml
 The e2e tests run the real app in headless Chrome with generated audio files and a stubbed LRCLIB. They cover the service worker caches, the lyrics view and parsers, crossfade, queue and shuffle, settings and presets, the EQ/DSP chain, streaming playback logic (with the providers faked) and accessibility. Real Spotify and Apple playback, real LRCLIB calls and Whisper speed need a real device and account.
 
 ## Notes
+
+- Playlists can be exported as `.m3u8` (local songs only) and imported from `.m3u` / `.m3u8`. Import matches entries to songs already in the library by path, file name, or the `Artist - Title` line.
+
+- Library → **Recent** lists the last 100 songs added. **Most Played** counts a song once half of it (or 4 minutes) has been heard; the counts are part of Backup.
+
+- **Headphone crossfeed** (EQ & DSP → Tone) feeds a little of each channel to the other ear, low-passed and slightly delayed. It is off by default and saved with presets.
+- On iPhone and iPad the app asks Safari for a music playback session (`navigator.audioSession`, where supported), so the silent switch should not mute it. This needs checking on a real device.
+
+- With **Param** open, drag the points on the graph to set each band's frequency and gain. The mouse wheel changes Q.
+
+- Each parametric band can be a peak, low or high shelf, high or low pass, or notch. Pass and notch filters have no gain, so their fader is inactive. AutoEQ `HP`, `HPQ`, `LP`, `LPQ` and `NO` lines import too.
+
+- Tags are read from MP3 (ID3), FLAC and M4A files. Albums play by disc and track number; songs without a number follow in filename order. Artists are grouped by album artist when the file has one. Songs added by an older version are re-read once, in the background.
 
 - Reset (in the EQ panel) resets the EQ settings only. Use Clear all in the library to remove songs.
 - ReplayGain: Auto uses the value in the file's tag and measures only songs without one; Always Scan uses the app's own measurement (average level, not true LUFS). The tag value is never overwritten.
