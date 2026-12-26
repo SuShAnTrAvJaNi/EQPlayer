@@ -415,6 +415,7 @@ function syncParamBar(){
   const vis=ep.open&&(prefs.eqm||'sl')==='sl';   // the editor only shows on the Sliders page
   $('#paramBar').hidden=!vis;
   $('#sEq').classList.toggle('param-open',vis);
+  $('#vizBox').title=vis?'Drag a point to set frequency and gain':'Tap to switch between spectrum and scope';
   $('#paramTog').classList.toggle('on',vis);
   cols.forEach((c,idx)=>c.col.classList.toggle('sel',vis&&idx===i));
   $('#pBandLbl').textContent='Band '+(i+1)+' ('+hzText(fq)+')';
@@ -829,7 +830,52 @@ function sizeViz(){
   buildBars(); vizDirty=true;
 }
 if(window.ResizeObserver) new ResizeObserver(sizeViz).observe(vc); else window.addEventListener('resize',sizeViz);
-vBox.addEventListener('click',()=>{ prefs.viz=prefs.viz==='scope'?'bars':'scope'; savePrefs(); vizDirty=true; });
+/* With the parametric editor open, each band is a point on the graph: drag sideways for frequency and up or
+   down for gain; the mouse wheel changes Q. Otherwise a tap switches between spectrum and scope. */
+const editingPoints=()=>!!(eqParam&&eqParam.open&&(prefs.eqm||'sl')==='sl');
+function bandPoint(i){
+  const ah=vh-VLAB-VTOP, f=clamp(state.freqs[i]||BANDS[i],20,20000), g=noGain(state.types[i])?0:state.gains[i];
+  return {x:VPAD+Math.log(f/20)/Math.log(1000)*(vw-VPAD*2), y:vh-VLAB-ah*(0.5+g/36)};
+}
+const vizPos=e=>{ const r=vc.getBoundingClientRect(); return {x:(e.clientX-r.left)*vw/(r.width||1), y:(e.clientY-r.top)*vh/(r.height||1)}; };
+let dragPt=null;
+function movePoint(e){
+  const p=vizPos(e), i=dragPt.band, ah=vh-VLAB-VTOP;
+  const x=clamp((p.x+dragPt.dx-VPAD)/(vw-VPAD*2),0,1);
+  state.freqs[i]=clamp(Math.round(20*Math.pow(1000,x)),20,20000);
+  if(!noGain(state.types[i])){
+    let g=Math.round(clamp(((vh-VLAB-(p.y+dragPt.dy))/ah-0.5)*36,-GMAX,GMAX)*10)/10;
+    state.gains[i]=Math.abs(g)<0.25?0:g;
+  }
+  update();
+}
+vc.addEventListener('pointerdown',e=>{
+  if(!editingPoints()) return;
+  const p=vizPos(e); let best=-1, dist=22*22;   // a finger-sized target around each point
+  for(let i=0;i<NB;i++){
+    const q=bandPoint(i), d=(q.x-p.x)**2+(q.y-p.y)**2;
+    if(d<dist||(d===dist&&i===eqParam.sel)){ best=i; dist=d; }
+  }
+  if(best<0) return;
+  e.preventDefault(); eqParam.sel=best; const q=bandPoint(best);
+  dragPt={band:best,id:e.pointerId,dx:q.x-p.x,dy:q.y-p.y,moved:false,at:p};
+  try{ vc.setPointerCapture(e.pointerId); }catch(_){}
+  syncParamBar(); vizDirty=true;
+});
+vc.addEventListener('pointermove',e=>{
+  if(!dragPt||e.pointerId!==dragPt.id) return;
+  const p=vizPos(e);
+  if(!dragPt.moved&&Math.hypot(p.x-dragPt.at.x,p.y-dragPt.at.y)<4) return;   // a tap only selects
+  dragPt.moved=true; movePoint(e);
+});
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>vc.addEventListener(n,()=>{ dragPt=null; }));
+vc.addEventListener('wheel',e=>{
+  if(!editingPoints()) return;
+  e.preventDefault();
+  const i=eqParam.sel; if(noQ(state.types[i])) return;
+  state.qs[i]=clamp(Math.round(state.qs[i]*(e.deltaY<0?1.1:1/1.1)*100)/100,0.2,12); update();
+},{passive:false});
+vBox.addEventListener('click',()=>{ if(editingPoints()) return; prefs.viz=prefs.viz==='scope'?'bars':'scope'; savePrefs(); vizDirty=true; });
 
 function barVal(i){
   const lo=barLo[i], hi=barHi[i], n=fbuf.length;
@@ -900,6 +946,14 @@ function drawViz(now,dt){
       if(k===0) vx.moveTo(x,y); else vx.lineTo(x,y);
     }
     vx.setLineDash([3,3]); vx.strokeStyle='rgba(255,255,255,.45)'; vx.lineWidth=1.2; vx.stroke(); vx.setLineDash([]);
+  }
+  if(editingPoints()){
+    for(let i=0;i<NB;i++){
+      const p=bandPoint(i), sel=i===eqParam.sel;
+      vx.beginPath(); vx.arc(p.x,p.y,sel?8:6,0,Math.PI*2);
+      vx.fillStyle=sel?T.acc:'rgba(20,20,20,.85)'; vx.fill();
+      vx.lineWidth=1.5; vx.strokeStyle=state.bypass?'#666':'#fff'; vx.stroke();
+    }
   }
   vx.textAlign='left'; vx.fillStyle='rgba('+T.rgb+',.7)'; vx.font='700 9px -apple-system,system-ui,sans-serif';
   vx.fillText(prefs.viz==='scope'?'SCOPE':'SPECTRUM',x0+2,VTOP+9);

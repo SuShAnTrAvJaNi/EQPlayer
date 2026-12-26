@@ -72,6 +72,8 @@ The e2e tests run the real app in headless Chrome with generated audio files and
 
 ## Notes
 
+- With **Param** open, drag the points on the graph to set each band's frequency and gain. The mouse wheel changes Q.
+
 - Each parametric band can be a peak, low or high shelf, high or low pass, or notch. Pass and notch filters have no gain, so their fader is inactive. AutoEQ `HP`, `HPQ`, `LP`, `LPQ` and `NO` lines import too.
 
 - Tags are read from MP3 (ID3), FLAC and M4A files. Albums play by disc and track number; songs without a number follow in filename order. Artists are grouped by album artist when the file has one. Songs added by an older version are re-read once, in the background.

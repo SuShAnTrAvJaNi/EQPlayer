@@ -61,5 +61,20 @@ const { launch, runner } = require('./harness');
     const at = (f) => [r.types[r.freqs.indexOf(f)], r.qs[r.freqs.indexOf(f)]];
     assert.deepStrictEqual([at(25), at(18000), at(3000), at(100)], [['highpass', 0.7], ['lowpass', 0.71], ['notch', 8], ['peaking', 1]]);
   });
+  await t.test('with Param open, dragging a point on the graph sets frequency and gain', async () => {
+    const p = await h.page();
+    // no screen animation: the graph must not still be sliding while we aim at it
+    await p.ev('prefs.motion=false;applyMotion();document.querySelector("#nav [data-t=eq]").click();openParamBar(true)'); await h.W(1500);
+    const at = async (x, y) => p.ev(`(()=>{const r=vc.getBoundingClientRect();return {x:r.left+(${x}),y:r.top+(${y})}})()`);
+    const from = await p.ev('bandPoint(4)'), to = await p.ev('({x:bandPoint(6).x-10,y:VTOP+(vh-VLAB-VTOP)*0.25})');
+    const a = await at(from.x, from.y), b = await at(to.x, to.y);
+    await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(b.x, b.y, { steps: 5 }); await p.mouse.up();
+    const [sel, f, g, viz] = await p.ev('[eqParam.sel,state.freqs[4],state.gains[4],prefs.viz]');
+    assert.strictEqual(sel, 4); assert.ok(f > 1000 && f < 2000, 'frequency ' + f); assert.ok(Math.abs(g - 9) < 0.5, 'gain ' + g);
+    assert.strictEqual(viz, 'bars', 'the drag also switched to the scope');
+    await p.mouse.wheel(0, -100); await h.W(100);
+    assert.ok(await p.ev('state.qs[4]>1.41'), 'wheel did not raise Q');
+    await p.ev('$("#reset").click()');
+  });
   await h.close(); t.done();
 })();
