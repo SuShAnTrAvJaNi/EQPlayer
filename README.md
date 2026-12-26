@@ -72,6 +72,8 @@ The e2e tests run the real app in headless Chrome with generated audio files and
 
 ## Notes
 
+- Playlists can be exported as `.m3u8` (local songs only) and imported from `.m3u` / `.m3u8`. Import matches entries to songs already in the library by path, file name, or the `Artist - Title` line.
+
 - Library → **Recent** lists the last 100 songs added. **Most Played** counts a song once half of it (or 4 minutes) has been heard; the counts are part of Backup.
 
 - **Headphone crossfeed** (EQ & DSP → Tone) feeds a little of each channel to the other ear, low-passed and slightly delayed. It is off by default and saved with presets.

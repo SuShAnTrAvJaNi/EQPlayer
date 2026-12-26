@@ -60,5 +60,17 @@ const titles = 'queue.map(i=>byId(i).title)';
     await p.ev("setLibTab('recent')");
     assert.deepStrictEqual(await p.ev('libIds.map(i=>byId(i).name)'), ['new.mp3', 'old.mp3']);
   });
+  await t.test('an M3U file becomes a playlist in its own order, and exports again', async () => {
+    const p = await h.page(); await p.add([tone('one.mp3', 3), tone('two.mp3', 3)]);
+    await p.ev("setLibTab('playlists')");
+    await p.setInputFiles('#m3uIn', { name: 'Road.m3u', mimeType: 'audio/x-mpegurl', buffer: Buffer.from('two.mp3\nmissing.mp3\none.mp3\n') });
+    await h.W(400);
+    assert.deepStrictEqual(await p.ev('playlists.map(x=>[x.name,x.trackIds.map(i=>byId(i).name)])'), [['Road', ['two.mp3', 'one.mp3']]]);
+    assert.match(await p.ev('$("#toast").textContent'), /1 not found/);
+    await p.ev('listEl.querySelector(".pl-row").click()');
+    const [dl] = await Promise.all([p.waitForEvent('download'), p.ev('$("#plExport").click()')]);
+    assert.strictEqual(dl.suggestedFilename(), 'Road.m3u8');
+    assert.deepStrictEqual(p.errors, []);
+  });
   await h.close(); t.done();
 })();

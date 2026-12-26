@@ -67,5 +67,17 @@ function m4a() {
     assert.deepStrictEqual(v.sort(M.trackOrder).map((x) => x.name), ['x.mp3', 'z.mp3', 'y.mp3', 'a9.mp3', 'a10.mp3', 'b.mp3', 'a.mp3']);
     console.log('ok  album order: disc, track, then filename');
   }
+  {
+    const e = M.parseM3u('\ufeff#EXTM3U\r\n#EXTINF:12,Ana - Sonata\r\nC:\\Music\\LP\\01%20x.mp3\r\n\r\nfile:///home/u/Music/Other/a%20b.mp3\n#EXTINF:-1,Ben - Night\nmoved.flac\ngone.mp3\n');
+    assert.strictEqual(e.length, 4);
+    const lib = [
+      { id: 1, name: '01%20x.mp3', folder: 'Else', title: 'x' }, { id: 2, name: '01%20x.mp3', folder: 'Music/LP', title: 'x' },
+      { id: 3, name: 'a b.mp3', folder: 'Other', title: 'ab' }, { id: 4, name: 'renamed.flac', artist: 'Ben', title: 'Night' },
+    ];
+    assert.deepStrictEqual(M.matchM3u(e, lib), { ids: [2, 3, 4], missing: 1 });
+    const back = M.parseM3u(M.buildM3u([{ folder: 'Music/LP', name: 't.mp3', artist: 'A', title: 'T\nU' }]));
+    assert.deepStrictEqual(back, [{ path: 'Music/LP/t.mp3', title: 'A - T U' }]);
+    console.log('ok  M3U parse, match by path, name or title, and write');
+  }
   console.log('\nall tag tests passed');
 })().catch((e) => { console.error(e); process.exit(1); });

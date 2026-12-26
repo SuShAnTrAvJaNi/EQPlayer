@@ -1,4 +1,4 @@
-/* EQ Player - FLAC and MP4 tag readers, album ordering.
+/* EQ Player - FLAC and MP4 tag readers, album ordering and M3U playlists.
  * No DOM access: exposed on window.EQMeta and usable in Node unit tests.
  */
 (function (g) {
@@ -157,5 +157,73 @@
   }
   const albumOrder = (a, b) => collate(a.album, b.album) || trackOrder(a, b);
 
-  g.EQMeta = { parseNum, readContainerTags, trackOrder, albumOrder };
+  // only file: links are percent-encoded; in a plain path or file name "%20" is literally part of the name
+  const normPath = (p) => {
+    let s = String(p || '').trim();
+    if (/^file:/i.test(s)) {
+      s = s.replace(/^file:\/*/i, '');
+      try { s = decodeURIComponent(s); } catch (e) { /* a stray % */ }
+    }
+    return s.replace(/\\/g, '/').normalize('NFC').toLowerCase().split('/').filter((x) => x && x !== '.' && x !== '..').join('/');
+  };
+
+  function parseM3u(text) {
+    const out = [];
+    let title = '';
+    for (const raw of String(text || '').replace(/^\ufeff/, '').split(/\r\n|\r|\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (line.startsWith('#')) {
+        const m = line.match(/^#EXTINF:[^,]*,(.*)$/i);
+        if (m) title = m[1].trim();
+        continue;
+      }
+      out.push({ path: line, title });
+      title = '';
+    }
+    return out;
+  }
+
+  /* Finds each playlist entry in the library: by the longest matching folder path, then by file name,
+   * then by the "Artist - Title" line. */
+  function matchM3u(entries, tracks) {
+    const byName = new Map();
+    for (const t of tracks) {
+      const k = normPath(t.name);
+      if (!byName.has(k)) byName.set(k, []);
+      byName.get(k).push(t);
+    }
+    const ids = [];
+    let missing = 0;
+    for (const e of entries) {
+      const want = normPath(e.path);
+      const parts = want.split('/');
+      const found = byName.get(parts[parts.length - 1]) || [];
+      let best = null, bestScore = 0;
+      for (const t of found) {
+        const have = normPath((t.folder ? t.folder + '/' : '') + t.name).split('/');
+        let n = 0;
+        while (n < have.length && n < parts.length && have[have.length - 1 - n] === parts[parts.length - 1 - n]) n++;
+        if (n > bestScore) { best = t; bestScore = n; }
+      }
+      if (!best && e.title) {
+        const want2 = e.title.toLowerCase();
+        best = tracks.find((t) => ((t.artist ? t.artist + ' - ' : '') + t.title).toLowerCase() === want2) || null;
+      }
+      if (best) ids.push(best.id); else missing++;
+    }
+    return { ids, missing };
+  }
+
+  function buildM3u(tracks) {
+    const clean = (s) => String(s || '').replace(/[\r\n]+/g, ' ');
+    const lines = ['#EXTM3U'];
+    for (const t of tracks) {
+      lines.push('#EXTINF:' + (t.duration ? Math.round(t.duration) : -1) + ',' + clean((t.artist ? t.artist + ' - ' : '') + t.title));
+      lines.push(clean((t.folder ? t.folder + '/' : '') + t.name));
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  g.EQMeta = { parseNum, readContainerTags, trackOrder, albumOrder, parseM3u, matchM3u, buildM3u };
 })(typeof window !== 'undefined' ? window : globalThis);

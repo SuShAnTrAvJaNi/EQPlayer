@@ -1328,6 +1328,7 @@ function updateLibHead(){
   $('#libAddToPl').hidden=!hasGroup||libTab==='playlists';
   const isPl=libTab==='playlists'&&libGroup!==null;
   $('#plRename').hidden=!isPl;
+  $('#plExport').hidden=!isPl;
   $('#plDel').hidden=!isPl;
 }
 function renderLibList(){
@@ -1343,7 +1344,8 @@ function renderLibList(){
       listEl.appendChild(frag); markCurrent(); return;
     }
     const bar=document.createElement('div'); bar.className='pl-new-row';
-    bar.innerHTML='<button id="newPlBtn" class="primary">＋ New Playlist</button>';
+    bar.innerHTML='<button id="newPlBtn" class="primary">＋ New Playlist</button><button id="m3uBtn">Import M3U</button>';
+    bar.querySelector('#m3uBtn').onclick=()=>$('#m3uIn').click();
     bar.querySelector('#newPlBtn').onclick=()=>askNewPlaylist();
     frag.appendChild(bar);
     if(!playlists.length){
@@ -1440,6 +1442,37 @@ $('#plRename').onclick=()=>{
     name=name.trim().slice(0,30); if(!name) return;
     pl.name=name; savePlaylists(); renderLibList();
   }});
+};
+/* M3U: entries are matched to songs already in the library; nothing is read from the paths themselves */
+$('#plExport').onclick=()=>{
+  const pl=byPlaylist(libGroup); if(!pl||!window.EQMeta) return;
+  const songs=pl.trackIds.map(byId).filter(Boolean), files=songs.filter(t=>!isStreamTrack(t));
+  if(!files.length) return toast('There are no local songs to export');
+  const url=URL.createObjectURL(new Blob([window.EQMeta.buildM3u(files)],{type:'audio/x-mpegurl'}));
+  const a=document.createElement('a'); a.href=url; a.download=(pl.name.replace(/[\\/:*?"<>|]+/g,'_')||'playlist')+'.m3u8';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1500);
+  const left=songs.length-files.length;
+  toast('Exported “'+pl.name+'”'+(left?' · '+left+' streamed song'+(left===1?'':'s')+' left out':''),3400);
+};
+$('#m3uIn').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0]; e.target.value=''; if(!f||!window.EQMeta) return;
+  let entries=[];
+  try{
+    if(f.size>5*1024*1024) throw 0;
+    const bytes=await f.arrayBuffer();
+    let text;   // .m3u files are often Latin-1, .m3u8 are UTF-8
+    try{ text=new TextDecoder('utf-8',{fatal:true}).decode(bytes); }catch(_){ text=new TextDecoder('windows-1252').decode(bytes); }
+    entries=window.EQMeta.parseM3u(text);
+  }catch(err){ return toast('Could not read that playlist file'); }
+  if(!entries.length) return toast('That playlist is empty');
+  const {ids,missing}=window.EQMeta.matchM3u(entries,lib.filter(t=>!isStreamTrack(t)));
+  if(!ids.length) return toast('None of those songs are in your library. Add them first, then import again.',4000);
+  const base=f.name.replace(/\.m3u8?$/i,'').slice(0,30)||'Playlist';
+  let name=base;
+  for(let k=2;playlists.some(p=>p.name===name);k++){ const suf=' ('+k+')'; name=base.slice(0,30-suf.length)+suf; }
+  playlists.push({id:'pl_'+Date.now()+'_'+Math.random().toString(36).slice(2,6),name,trackIds:[...new Set(ids)]});
+  savePlaylists(); renderLibList();
+  toast('Imported “'+name+'”'+(missing?' · '+missing+' not found in your library':''),3800);
 };
 $('#plDel').onclick=()=>{
   const pl=byPlaylist(libGroup); if(!pl) return;

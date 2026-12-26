@@ -78,9 +78,10 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
     <button id="mountFolder" title="Link a folder directly from disk without copying files" hidden>Link folder</button>
     <input type="file" id="files" accept="audio/mpeg,audio/mp3,audio/*,.mp3,.lrc" multiple>
     <input type="file" id="folderIn" webkitdirectory directory multiple>
+    <input type="file" id="m3uIn" accept=".m3u,.m3u8,audio/x-mpegurl,audio/mpegurl" hidden>
     <input type="file" id="presetIn" accept=".json,.txt,application/json,text/plain" hidden>
   </div>
-  <div class="row" id="libCrumb"><button id="libBack">‹ Back</button><span id="libTitle"></span><button id="libPlayAll" hidden>▶ Play</button><button id="libAddToPl" hidden>＋ Playlist</button><button id="plRename" hidden>Rename</button><button id="plDel" class="danger" hidden>Delete</button></div>
+  <div class="row" id="libCrumb"><button id="libBack">‹ Back</button><span id="libTitle"></span><button id="libPlayAll" hidden>▶ Play</button><button id="libAddToPl" hidden>＋ Playlist</button><button id="plExport" hidden>Export</button><button id="plRename" hidden>Rename</button><button id="plDel" class="danger" hidden>Delete</button></div>
   <div class="list" id="list"><div class="empty">Loading…</div></div>
   <div class="row">
     <div class="stor"><div class="bar"><div id="storBar"></div></div><div class="txt" id="storTxt">Library</div></div>
