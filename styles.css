@@ -697,3 +697,7 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 #stage.wide #sLibrary,#stage.wide #sEq,#stage.wide #sSearch{background:rgba(20,20,24,.48);border:.5px solid rgba(255,255,255,.14);border-radius:22px;box-shadow:0 14px 36px rgba(0,0,0,.35);padding:16px 18px}
 /* EQ OFF contrast */
 #ab.off{background:rgba(255,69,58,.28);color:#ffb3ad;border-color:rgba(255,105,97,.7)}
+
+/* high/low pass and notch have no gain: the fader is shown but does nothing */
+.bcol.nogain .bt{pointer-events:none}
+.bcol.nogain .fill,.bcol.nogain .thumb{opacity:.25}

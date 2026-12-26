@@ -54,7 +54,12 @@ const ls={
   set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 };
 const H=window.EQHelpers||{};
-const F_TYPES=['peaking','lowshelf','highshelf'];
+const F_TYPES=['peaking','lowshelf','highshelf','highpass','lowpass','notch'];
+const noGain=t=>t==='highpass'||t==='lowpass'||t==='notch';   // these cut by shape alone: the fader does nothing
+const noQ=t=>t==='lowshelf'||t==='highshelf';                  // the browser ignores Q on shelves
+// The browser reads Q in dB for high/low pass; the app (like other EQs) stores the linear value.
+const nodeQ=(t,q)=>t==='highpass'||t==='lowpass'?20*Math.log10(q):q;
+const TYPE_TAG={lowshelf:'L',highshelf:'H',highpass:' HP',lowpass:' LP',notch:' N'};
 function validState(s){
   return !!s&&Array.isArray(s.gains)&&s.gains.length===NB&&s.gains.every(g=>typeof g==='number'&&isFinite(g));
 }
@@ -101,7 +106,7 @@ const deckGains=[ac.createGain(),ac.createGain()];
 deckGains[0].gain.value=1; deckGains[1].gain.value=0;
 const preNode=ac.createGain();
 const dryGain=ac.createGain(), wetGain=ac.createGain();
-const mkBand=(f,i)=>{const n=ac.createBiquadFilter();n.type=(state.types&&state.types[i])||'peaking';n.frequency.value=f;n.Q.value=(state.qs&&state.qs[i])||BQ;n.gain.value=0;return n;};
+const mkBand=(f,i)=>{const n=ac.createBiquadFilter();n.type=(state.types&&state.types[i])||'peaking';n.frequency.value=f;n.Q.value=nodeQ(n.type,(state.qs&&state.qs[i])||BQ);n.gain.value=0;return n;};
 const mkShelf=(type,f)=>{const n=ac.createBiquadFilter();n.type=type;n.frequency.value=f;n.gain.value=0;return n;};
 // Both signal paths start at gain 1: without this the dry and the EQ'd copy play together (doubled level, comb filtering)
 // until the first A/B or preset click, and a saved "EQ off" would not be honoured after a reload.
@@ -253,9 +258,9 @@ function update(){
     const tp=F_TYPES.includes(state.types[i])?state.types[i]:'peaking';
     if(shadow[i].type!==tp) shadow[i].type=tp;
     if(filters[i].type!==tp) filters[i].type=tp;
-    shadow[i].frequency.value=fq; shadow[i].Q.value=q; shadow[i].gain.value=g;
+    shadow[i].frequency.value=fq; shadow[i].Q.value=nodeQ(tp,q); shadow[i].gain.value=g;
     filters[i].frequency.setTargetAtTime(fq,t,0.02);
-    filters[i].Q.setTargetAtTime(q,t,0.02);
+    filters[i].Q.setTargetAtTime(nodeQ(tp,q),t,0.02);
     filters[i].gain.setTargetAtTime(g,t,0.02);
   });
   shadowBass.gain.value=state.bass; shadowTreble.gain.value=state.treble;
@@ -305,6 +310,7 @@ function buildSliders(){
     const end=()=>{ if(dragI===i) dragI=-1; bt.classList.remove('drag'); };
     bt.addEventListener('pointerup',end); bt.addEventListener('pointercancel',end); bt.addEventListener('lostpointercapture',end);
     bt.addEventListener('keydown',e=>{
+      if(noGain(state.types[i])) return;
       const d=e.key==='ArrowUp'||e.key==='ArrowRight'?0.5:e.key==='ArrowDown'||e.key==='ArrowLeft'?-0.5:0;
       if(e.key==='Home'||e.key==='0'){ state.gains[i]=0; update(); e.preventDefault(); }
       else if(d){ state.gains[i]=clamp(Math.round((state.gains[i]+d)*10)/10,-GMAX,GMAX); update(); e.preventDefault(); }
@@ -418,8 +424,8 @@ function syncParamBar(){
   $('#pFreqO').textContent=hzText(fq);
   $('#pQ').value=q; fillR($('#pQ'));
   // the browser's shelf filters have no Q (it is ignored), so the slider is disabled instead of pretending to work
-  $('#pQ').disabled=tp!=='peaking'; $('#pQ').title=tp==='peaking'?'':'Shelf filters have no Q';
-  $('#pQO').textContent=tp==='peaking'?q.toFixed(2):'n/a';
+  $('#pQ').disabled=noQ(tp); $('#pQ').title=noQ(tp)?'Shelf filters have no Q':'';
+  $('#pQO').textContent=noQ(tp)?'n/a':q.toFixed(2);
 }
 function openParamBar(open){
   const ep=eqParam; if(!ep) return;
@@ -429,7 +435,13 @@ function openParamBar(open){
 }
 $('#paramTog').onclick=()=>openParamBar();
 $('#pClose').onclick=()=>openParamBar(false);
-$('#pType').onchange=()=>{ const ep=eqParam; if(!ep) return; state.types[ep.sel]=$('#pType').value; update(); };
+$('#pType').onchange=()=>{
+  const ep=eqParam; if(!ep) return;
+  const i=ep.sel, tp=$('#pType').value;
+  // a fresh high/low pass starts flat (Q 0.71); the peak default of 1.41 would add a bump at the corner
+  if((tp==='highpass'||tp==='lowpass')&&state.qs[i]===BQ) state.qs[i]=0.71;
+  state.types[i]=tp; update();
+};
 $('#pFreq').oninput=()=>{
   const ep=eqParam; if(!ep) return;
   const f=Math.round(20*Math.pow(1000,(+$('#pFreq').value)/1000));
@@ -456,7 +468,9 @@ function syncUI(){
     c.bt.setAttribute('aria-valuenow',g);
     c.bt.classList.toggle('byp',state.bypass);
     const fq=state.freqs[i]||BANDS[i], tp=state.types[i]||'peaking';
-    const suf=tp==='lowshelf'?'L':tp==='highshelf'?'H':'';
+    const suf=TYPE_TAG[tp]||'';
+    c.col.classList.toggle('nogain',noGain(tp));
+    if(noGain(tp)){ c.bv.textContent='–'; c.bv.className='bv'; }
     c.bf.textContent=(ep?ep.fLabel(fq):LBL[i])+suf;
     c.bt.setAttribute('aria-label',hzText(fq));
   });

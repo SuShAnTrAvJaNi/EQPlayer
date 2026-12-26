@@ -41,5 +41,25 @@ const { launch, runner } = require('./harness');
     assert.ok(await p.ev('revConv.buffer&&revConv.buffer.duration>2'), 'new impulse not loaded');
     assert.ok(await p.ev('revWet.gain.value>0.3'), 'wet level not restored');
   });
+  await t.test('high pass, low pass and notch shape the sound, and pass Q is converted to dB', async () => {
+    const p = await h.page();
+    await p.ev('state.types[0]="highpass";state.freqs[0]=200;state.qs[0]=0.707;state.types[9]="notch";state.freqs[9]=1000;state.gains[0]=6;update();flushUpdate()'); await h.W(300);
+    assert.ok(Math.abs(await p.ev('filters[0].Q.value') - (-3.01)) < 0.1, 'Q of a pass filter is in dB in Web Audio');
+    const db = (hz) => p.ev(`(()=>{const m=new Float32Array(1),p=new Float32Array(1);shadow[0].getFrequencyResponse(new Float32Array([${hz}]),m,p);return 20*Math.log10(m[0])})()`);
+    assert.ok(Math.abs(await db(200) + 3.01) < 0.2, 'corner is not -3 dB');
+    assert.ok(await db(40) < -20, 'lows are not cut');
+    assert.strictEqual(await p.ev('cols[0].bv.textContent'), '–');
+    assert.strictEqual(await p.ev('cols[0].col.classList.contains("nogain")'), true);
+    await p.reload(); await h.W(800);
+    assert.deepStrictEqual(await p.ev('[state.types[0],state.types[9]]'), ['highpass', 'notch']);
+    await p.ev('$("#reset").click()');
+  });
+
+  await t.test('AutoEQ pass and notch lines are imported without a gain', async () => {
+    const p = await h.page();
+    const r = await p.ev(`H.parseAutoEqText("Filter 1: ON HPQ Fc 25 Hz Q 0.7\\nFilter 2: ON LP Fc 18000 Hz\\nFilter 3: ON NO Fc 3000 Hz Q 8\\nFilter 4: ON PK Fc 100 Hz Gain 2 dB Q 1")`);
+    const at = (f) => [r.types[r.freqs.indexOf(f)], r.qs[r.freqs.indexOf(f)]];
+    assert.deepStrictEqual([at(25), at(18000), at(3000), at(100)], [['highpass', 0.7], ['lowpass', 0.71], ['notch', 8], ['peaking', 1]]);
+  });
   await h.close(); t.done();
 })();
