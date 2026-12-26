@@ -708,3 +708,6 @@ select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/
 #sEq.param-open .viz,#sEq.param-open .viz canvas{touch-action:none;cursor:crosshair}
 /* the meters make room for it, so the faders and their labels stay on screen */
 #stage.portrait #sEq.param-open .pn-sl .meters,#stage.portrait #sEq.param-open .pn-sl .grline{display:none}
+
+/* four playlist buttons must not squeeze the name away: let them wrap instead */
+#libTitle{min-width:40%}
