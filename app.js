@@ -1363,7 +1363,7 @@ function renderLibList(){
     listEl.appendChild(frag); markCurrent(); return;
   }
 
-  if(!lib.length){ listEl.innerHTML='<div class="empty">No songs yet.<br>Tap “Add music” or “Add folders” — folders keep their structure.</div>'; return; }
+  if(!lib.length){ listEl.innerHTML='<div class="empty">No songs yet.<br>Tap “Add Music” or “Add Folders” — folders keep their structure.</div>'; return; }
 
   if(libTab==='favs'){
     const v=lib.filter(t=>favs.has(t.id));
