@@ -30,7 +30,7 @@
     const ac = host.ac;
     const ui = {
       root: $('#sSpatial'), on: $('#spOn'), status: $('#spStatus'), title: $('#spModelTitle'), info: $('#spModelInfo'),
-      bar: $('#spBar'), fill: $('#spFill'), dl: $('#spDownload'), sep: $('#spSeparate'), cancel: $('#spCancel'), clear: $('#spClear'),
+      bar: $('#spBar'), fill: $('#spFill'), dl: $('#spDownload'), sep: $('#spSeparate'), ai: $('#spAi'), cancel: $('#spCancel'), clear: $('#spClear'),
       presets: $('#spPresets'), canvas: $('#spCanvas'), reset: $('#spReset'), stems: $('#spStems')
     };
     const saved = (() => { try { return JSON.parse(localStorage.getItem('eqp-spatial')) || {}; } catch (e) { return {}; } })();
@@ -96,7 +96,7 @@
     });
 
     /* ---------- stem player (AudioWorklet) ---------- */
-    let player = null, loadedId = null, workletReady = null;
+    let player = null, loadedId = null, loadedMethod = '', workletReady = null;
     async function loadStems(result, trackId) {
       if (!ac.audioWorklet) throw new Error('This browser has no AudioWorklet.');
       if (!workletReady) workletReady = ac.audioWorklet.addModule('spatial/stem-worklet.js').catch((e) => { workletReady = null; throw e; });
@@ -216,7 +216,7 @@
     }
     // Why AI separation is not offered here ('' = it is).
     function blocked() {
-      if (!window.caches || !window.Worker || !ac.audioWorklet) return 'AI separation needs a newer browser and an https page.';
+      if (!window.caches) return 'AI separation needs an https page.';
       if (iphone) return 'AI separation is turned off on iPhone: the model needs more memory than Safari allows.';
       if (ios && !gpu) return 'AI separation needs WebGPU, which this iPad does not offer.';
       return '';
@@ -280,9 +280,10 @@
       const off = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 1, 44100);   // decodes and resamples to 44.1 kHz
       return off.decodeAudioData(buf);
     }
-    async function separate() {
+    async function separate(method) {
       const track = host.track();
-      if (job || !cached || !track || host.isStream()) return;
+      method = method === 'ai' ? 'ai' : 'light';
+      if (job || (method === 'ai' && !cached) || !track || host.isStream()) return;
       let cancelled = false, worker = null, fail = null;
       job = { cancel: () => { cancelled = true; if (worker) worker.terminate(); if (fail) fail(null); } };
       busy = 'Reading the song…'; progress = 0; render();
@@ -303,9 +304,10 @@
             else if (m.type === 'done') ok(m.stems);
             else no(new Error(m.message));
           };
-          worker.postMessage({ modelUrl: MODELS[variant].url, cacheName: CACHE, ortBase: ORT_BASE, ep: gpu ? 'webgpu' : 'wasm', left, right }, [left.buffer, right.buffer]);
+          worker.postMessage({ method, modelUrl: MODELS[variant].url, cacheName: CACHE, ortBase: ORT_BASE, ep: gpu ? 'webgpu' : 'wasm', left, right }, [left.buffer, right.buffer]);
         });
         await loadStems(result, track.id);
+        loadedMethod = method;
         if (host.curId() === track.id) { on = true; host.resume(); }
         route();
         host.toast('Instruments separated');
@@ -447,14 +449,17 @@
       ui.status.textContent = stream ? 'Streamed tracks play through Spotify or Apple, so they cannot be processed.'
         : !on ? 'Off. You hear the normal stereo mix.'
           : mine ? 'On: separated instruments, in binaural 3D. Use headphones.' : 'On: virtual soundstage from the stereo mix. Use headphones.';
-      ui.title.textContent = mine ? 'Instruments separated' : cached ? 'Spatial AI model ready' : 'Spatial AI model';
-      ui.info.textContent = why || (cached
-        ? (mine ? 'Vocals, Drums, Bass and Other are on the stage. Strings and other melody parts are in Other.' : 'Separate the current song to place each instrument.' + (gpu ? '' : ' Without WebGPU this can take many minutes.'))
-        : 'One download of about ' + m.mb + ' MB (plus a 21 MB runtime), then it works offline.' + (gpu === false ? ' No WebGPU here: separation will be very slow.' : '') + (ios ? ' Experimental on iPad: Safari may reload the page.' : ''));
+      const noLight = !window.Worker || !ac.audioWorklet;
+      ui.title.textContent = mine ? (loadedMethod === 'ai' ? 'Separated with AI' : 'Separated (Light)') : 'Separate the instruments';
+      ui.info.textContent = noLight ? 'Separation needs a newer browser and an https page.'
+        : (mine ? 'Vocals, Drums, Bass and Other are on the stage.' + (loadedMethod === 'ai' ? '' : ' Light mode is approximate, so expect some bleed between them.')
+          : 'Light needs no download. ') +
+          (why ? ' ' + why : ' AI (' + m.mb + ' MB) is cleaner but heavy and can crash the page.' + (gpu === false ? ' Without WebGPU it is very slow.' : ''));
+      ui.sep.hidden = noLight || !!job || mine;
+      ui.sep.disabled = ui.ai.disabled = !host.track() || stream;
+      ui.ai.hidden = !!why || !cached || !!job || (mine && loadedMethod === 'ai');
       ui.dl.hidden = !!why || cached || !!job;
-      ui.dl.textContent = 'Download Spatial AI Model (' + m.mb + ' MB)';
-      ui.sep.hidden = !!why || !cached || !!job || mine;
-      ui.sep.disabled = !host.track() || stream;
+      ui.dl.textContent = 'Download AI model (' + m.mb + ' MB)';
       ui.cancel.hidden = !job;
       ui.clear.hidden = !cached || !!job;
       renderProgress();
@@ -464,7 +469,8 @@
 
     ui.on.onclick = () => setOn(!on);
     ui.dl.onclick = download;
-    ui.sep.onclick = separate;
+    ui.sep.onclick = () => separate('light');
+    ui.ai.onclick = () => separate('ai');
     ui.cancel.onclick = () => { if (job) job.cancel(); };
     ui.clear.onclick = clearModel;
     ui.reset.onclick = () => {

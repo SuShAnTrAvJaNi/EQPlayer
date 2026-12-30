@@ -60,5 +60,23 @@ test('original preset uses the analyzed position; mute beats solo', () => {
     assert.strictEqual(calls, 2); assert.ok(worst < 0.01);
     assert.strictEqual(stems[1].sums.ll, 0);
   });
+  const { separateLite } = await import('../spatial/lite.mjs');
+  const light = separateLite(left, right, C.PCM_SCALE, () => {});
+  let off = 0;
+  for (let i = 0; i < total; i += 7) {
+    const l = light.reduce((a, s) => a + s.l[i], 0) / C.PCM_SCALE, r = light.reduce((a, s) => a + s.r[i], 0) / C.PCM_SCALE;
+    off = Math.max(off, Math.abs(l - left[i]), Math.abs(r - right[i]));
+  }
+  test('light stems add back up to the song (max error ' + off.toFixed(4) + ')', () => assert.ok(off < 0.005));
+  const share = (id, sig) => {
+    const out = separateLite(sig, sig, C.PCM_SCALE, () => {}), e = (s) => s.sums.ll;
+    return e(out.find((s) => s.id === id)) / out.reduce((a, s) => a + e(s), 0);
+  };
+  const make = (fn) => Float32Array.from({ length: 88200 }, (_, i) => fn(i));
+  test('light mode sends a low tone to bass, a centred mid tone to vocals and clicks to drums', () => {
+    assert.ok(share('bass', make((i) => 0.5 * Math.sin(2 * Math.PI * 80 * i / 44100))) > 0.9);
+    assert.ok(share('vocals', make((i) => 0.5 * Math.sin(2 * Math.PI * 1000 * i / 44100))) > 0.9);
+    assert.ok(share('drums', make((i) => (i % 11025 < 40 ? 0.8 : 0))) > 0.7);
+  });
   console.log(`spatial: ${n} passed`);
 })().catch((e) => { console.log('FAIL ' + e.message); process.exitCode = 1; });

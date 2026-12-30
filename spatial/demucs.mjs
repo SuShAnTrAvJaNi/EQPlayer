@@ -4,9 +4,10 @@
  * so a whole song does not need four float copies in memory. */
 export const SR = 44100, SEG = 343980, STRIDE = Math.floor(SEG * 0.75);
 export const STEMS = ['drums', 'bass', 'other', 'vocals'];
-const N = 4096, HOP = 1024, BINS = 2048, FRAMES = 336;
+export const N = 4096;
+const HOP = 1024, BINS = 2048, FRAMES = 336;
 
-const win = new Float32Array(N), cos = new Float32Array(N / 2), sin = new Float32Array(N / 2), rev = new Uint16Array(N);
+export const win = new Float32Array(N), cos = new Float32Array(N / 2), sin = new Float32Array(N / 2), rev = new Uint16Array(N);
 for (let i = 0; i < N; i++) {
   win[i] = 0.5 * (1 - Math.cos(2 * Math.PI * i / N));
   let r = 0; for (let b = 0, x = i; b < 12; b++, x >>= 1) r = (r << 1) | (x & 1);
@@ -14,7 +15,7 @@ for (let i = 0; i < N; i++) {
 }
 for (let k = 0; k < N / 2; k++) { cos[k] = Math.cos(2 * Math.PI * k / N); sin[k] = Math.sin(2 * Math.PI * k / N); }
 // In-place radix-2 on bit-reversed data. dir = -1 forward, +1 inverse.
-function fft(re, im, dir) {
+export function fft(re, im, dir) {
   for (let size = 2; size <= N; size *= 2) {
     const half = size / 2, step = N / size;
     for (let i = 0; i < N; i += size) {

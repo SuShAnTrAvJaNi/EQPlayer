@@ -63,7 +63,8 @@ Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup
 The **Spatial** tab places sound around your head with Web Audio HRTF panners. Use headphones. It feeds the normal preamp, EQ, reverb and limiter, and is off after every reload.
 
 - **Without the model:** the stereo mix is split into Center, Left side and Right side, which you can drag around.
-- **With the model (optional):** HTDemucs splits the current song into Vocals, Drums, Bass and Other (strings are part of Other). Each starts where it sat in the mix.
+- **Light separation:** no download. Signal processing (`spatial/lite.mjs`) makes approximate Vocals, Drums, Bass and Other stems, with some bleed.
+- **With the model (optional, heavy):** HTDemucs splits the current song into Vocals, Drums, Bass and Other (strings are part of Other). Each starts where it sat in the mix.
 - **Model:** 92 MB with WebGPU and `shader-f16`, otherwise 180 MB, plus a 21 MB runtime. It is kept in Cache Storage; **Clear Cached Model** removes it. Without WebGPU separation is very slow. iPhone uses the no-model mode; iPad is experimental.
 - Separated stems are kept in memory for one song only, and are made again after a reload. They follow the playback rate without pitch correction.
 - Headphone crossfeed (EQ & DSP) is best left off while Spatial is on.

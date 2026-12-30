@@ -54,11 +54,19 @@ function stereo(name, seconds, l = 8000, r = 2000) {
     s = await st(); assert.strictEqual(s.sources[0].az, 0); assert.strictEqual(s.preset, 'original');
   });
 
+  await t.test('light separation works with no model downloaded', async () => {
+    await p.ev('$("#spSeparate").click()');
+    for (let i = 0; i < 60 && (await st()).mode !== 'stems'; i++) await h.W(500);
+    assert.strictEqual((await st()).mode, 'stems', 'toast: ' + await p.ev('$("#toast").textContent'));
+    assert.strictEqual((await st()).cached, false);
+    await h.W(600); assert.ok(await level() > 0.02, 'silent');
+  });
+
   await t.test('download, separate, and place the stems by their stereo balance', async () => {
     await p.ev('spatial.download()'); await h.W(1500);
     assert.strictEqual((await st()).cached, true);
-    await p.ev('spatial.separate()');
-    for (let i = 0; i < 90 && (await st()).mode !== 'stems'; i++) await h.W(1000);
+    await p.ev('$("#spAi").click()');
+    for (let i = 0; i < 90 && !(await p.ev('$("#spModelTitle").textContent')).includes('AI'); i++) await h.W(1000);
     const s = await st();
     assert.strictEqual(s.mode, 'stems', 'toast: ' + await p.ev('$("#toast").textContent'));
     const by = Object.fromEntries(s.sources.map((x) => [x.id, x]));

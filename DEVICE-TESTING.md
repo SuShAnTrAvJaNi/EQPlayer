@@ -20,6 +20,7 @@ The automated tests cover logic with generated audio and fake streaming back end
 
 ## Spatial Audio (headphones)
 - [ ] Without the model: switch on, drag Center and both sides; front, back, left and right are audible.
+- [ ] Separate (Light) on a 4-minute song: no crash; note the time.
 - [ ] Chrome/Windows with WebGPU: the model downloads once, with progress, and a song separates. Note the time it takes.
 - [ ] Each stem sounds like its instrument, without crackle at the 6-second segment joins.
 - [ ] Play, pause, seek, next and previous keep the stems in time with the timeline.

@@ -174,9 +174,9 @@ st.setProperty('--acc',c);st.setProperty('--acc2','hsl('+(h-4)+' '+s+'% 48%)');}
   <h1 class="ltitle">Spatial Audio</h1>
   <button class="mrow sw-row glass" id="spOn" role="switch" aria-checked="false"><span>3D soundstage<small id="spStatus"></small></span><i class="switch"></i></button>
   <div class="sp-model glass">
-    <b id="spModelTitle">Spatial AI model</b><p id="spModelInfo" role="status"></p>
+    <b id="spModelTitle">Separate the instruments</b><p id="spModelInfo" role="status"></p>
     <div class="bar" id="spBar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" hidden><div id="spFill"></div></div>
-    <div class="sp-acts"><button id="spDownload" class="on" hidden></button><button id="spSeparate" class="on" hidden>Separate this song</button><button id="spCancel" hidden>Cancel</button><button id="spClear" hidden>Clear Cached Model</button></div>
+    <div class="sp-acts"><button id="spSeparate" class="on" hidden>Separate (Light)</button><button id="spAi" hidden>Separate with AI</button><button id="spDownload" hidden></button><button id="spCancel" hidden>Cancel</button><button id="spClear" hidden>Clear Cached Model</button></div>
   </div>
   <div class="pills sp-presets" id="spPresets" role="group" aria-label="Spatial presets"></div>
   <canvas id="spCanvas" tabindex="0" role="application" aria-label="Soundstage seen from above. Drag an instrument to move it, or use the arrow keys."></canvas>
