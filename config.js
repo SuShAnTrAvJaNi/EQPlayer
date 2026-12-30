@@ -23,9 +23,5 @@ window.EQP_CONFIG = {
   VITE_WHISPER_MODEL: 'Xenova/whisper-tiny.en',
   VITE_TRANSFORMERS_URL: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3/+esm',
   VITE_LRCLIB_BASE: 'https://lrclib.net/api',
-  VITE_LYRICS_WORKER: 'lyrics/worker.js',
-  // Spatial Audio: HTDemucs ONNX weights and the ONNX Runtime Web files. Change these to host your own copies.
-  VITE_STEM_MODEL_FP16: 'https://huggingface.co/kreiners/htdemucs-fp16-web-onnx/resolve/main/htdemucs_fp16.onnx',
-  VITE_STEM_MODEL_FP32: 'https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx',
-  VITE_ORT_BASE: 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/'
+  VITE_LYRICS_WORKER: 'lyrics/worker.js'
 };

@@ -18,9 +18,6 @@ Live site: https://sushantravjani.github.io/EQPlayer/
 | `lyrics/translator.js`, `lyrics/translator-worker.js` | Optional offline Hindi/English translator (Helsinki-NLP OPUS-MT) |
 | `lyrics/translit.js` | Devanagari and Latin letter conversion for the translator |
 | `lyrics/worker.js` | Web Worker that runs Whisper with Transformers.js |
-| `spatial/spatial.js`, `spatial/core.js` | Spatial Audio tab: soundstage, HRTF panners, model cache |
-| `spatial/demucs.mjs`, `spatial/separator-worker.mjs` | On-device HTDemucs stem separation (processing adapted from [demucs-web](https://github.com/timcsy/demucs-web), MIT) |
-| `spatial/stem-worklet.js` | AudioWorklet that plays the four stems in sample sync |
 | `streaming/providers.js` | Spotify (PKCE, Web Playback SDK) and Apple Music (MusicKit JS) |
 | `sw.js` | Service worker: offline cache, update prompt |
 | `manifest.json`, `icon-*.png` | Home Screen install |
@@ -57,17 +54,6 @@ Lyrics are off by default; turn them on in the Lyrics panel. The order of lookup
 1. Lyrics embedded in the MP3 (ID3 `SYLT` or `USLT`), or a `.lrc` file added with the MP3.
 2. LRCLIB, matched by title, artist, album and length (within 2 s). Of several matches it prefers the same album and the same kind of recording (live or studio), then the closest length. The lyrics view shows which recording matched.
 3. Whisper, only if the AI option is on. The model downloads once (about 40–45 MB for `Xenova/whisper-tiny.en`, quantised) and is then kept in the browser's Cache Storage, so it runs offline.
-
-## Spatial Audio
-
-The **Spatial** tab places sound around your head with Web Audio HRTF panners. Use headphones. It feeds the normal preamp, EQ, reverb and limiter, and is off after every reload.
-
-- **Without the model:** the stereo mix is split into Center, Left side and Right side, which you can drag around.
-- **Light separation:** no download. Signal processing (`spatial/lite.mjs`) makes approximate Vocals, Drums, Bass and Other stems, with some bleed.
-- **With the model (optional, heavy):** HTDemucs splits the current song into Vocals, Drums, Bass and Other (strings are part of Other). Each starts where it sat in the mix.
-- **Model:** 92 MB with WebGPU and `shader-f16`, otherwise 180 MB, plus a 21 MB runtime. It is kept in Cache Storage; **Clear Cached Model** removes it. Without WebGPU separation is very slow. iPhone uses the no-model mode; iPad is experimental.
-- Separated stems are kept in memory for one song only, and are made again after a reload. They follow the playback rate without pitch correction.
-- Headphone crossfeed (EQ & DSP) is best left off while Spatial is on.
 
 ## Offline translator
 
