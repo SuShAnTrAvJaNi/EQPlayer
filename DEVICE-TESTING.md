@@ -18,6 +18,14 @@ The automated tests cover logic with generated audio and fake streaming back end
 - [ ] Switching reverb type has no click. Presets save, ask before replacing, and import with "(2)" on a name clash.
 - [ ] Headroom: a +9 dB boost does not clip.
 
+## Spatial Audio (headphones)
+- [ ] Without the model: switch on, drag Center and both sides; front, back, left and right are audible.
+- [ ] Chrome/Windows with WebGPU: the model downloads once, with progress, and a song separates. Note the time it takes.
+- [ ] Each stem sounds like its instrument, without crackle at the 6-second segment joins.
+- [ ] Play, pause, seek, next and previous keep the stems in time with the timeline.
+- [ ] Airplane mode after a reload: the app opens and a song still separates.
+- [ ] iPad: does separation finish without Safari reloading the page? iPhone: the model is not offered.
+
 ## Lyrics
 - [ ] The caption shows where the lyrics came from (File tags / .lrc file / LRCLIB / AI).
 - [ ] LRCLIB lookup on a known song: lines follow the singing. On Bluetooth they are not early.

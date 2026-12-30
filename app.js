@@ -132,7 +132,10 @@ const mAn=[ac.createAnalyser(),ac.createAnalyser()];
 mAn.forEach(a=>{a.fftSize=2048;a.smoothingTimeConstant=0;});
 const meterMute=ac.createGain(); meterMute.gain.value=0;
 deckSrcs[0].connect(deckGains[0]); deckSrcs[1].connect(deckGains[1]);
-deckGains[0].connect(preNode); deckGains[1].connect(preNode);
+// Spatial Audio sits here: the decks feed srcBus, which goes straight to the preamp unless Spatial takes over.
+const srcBus=ac.createGain(), directGain=ac.createGain();
+deckGains[0].connect(srcBus); deckGains[1].connect(srcBus); srcBus.connect(directGain); directGain.connect(preNode);
+let spatial=null;
 preNode.connect(dryGain);
 { let last=preNode; [bassNode,trebleNode].concat(filters).forEach(f=>{last.connect(f);last=f;}); last.connect(wetGain); }
 /* stereo stage: width (mid/side) -> balance -> reverb send/return -> limiter */
@@ -261,7 +264,10 @@ function recompute(instant){
     grDb=Math.round(Math.min(6,Math.max(0,peak-6)*0.5)*10)/10;
   }
   rgActiveDb=curRgTrim();
-  const baseDb=state.bypass?rgActiveDb:(state.pre-grDb+rgActiveDb);
+  // Spatial Audio adds level (HRTF filters, summed sources); Headroom covers it too, with the EQ on or off.
+  const spDb=state.auto&&spatial?spatial.headroomDb():0;
+  grDb=Math.round((grDb+spDb)*10)/10;
+  const baseDb=state.bypass?rgActiveDb-spDb:(state.pre-grDb+rgActiveDb);
   if(instant){ preNode.gain.cancelScheduledValues(ac.currentTime); preNode.gain.setValueAtTime(Math.pow(10,baseDb/20),ac.currentTime); }
   else preNode.gain.setTargetAtTime(Math.pow(10,baseDb/20),ac.currentTime,0.03);
 }
@@ -518,7 +524,7 @@ function syncUI(){
 abBtn.onclick=()=>{state.bypass=!state.bypass;setBypassGains();applying=true;update();applying=false;}; // A/B must not deselect the preset
 // Turning Headroom off keeps the level the user was hearing: the base preamp absorbs the automatic trim first.
 function toggleAuto(){
-  if(state.auto&&!state.bypass&&grDb>0) state.pre=Math.round(clamp(state.pre-grDb,-24,6)*10)/10;
+  if(state.auto&&!state.bypass&&grDb>0) state.pre=Math.round(clamp(state.pre-(grDb-(spatial?spatial.headroomDb():0)),-24,6)*10)/10;
   state.auto=!state.auto; update();
 }
 $('#auto').onclick=toggleAuto;
@@ -689,7 +695,7 @@ function fit(){
   if(wide&&cl.contains('eq-sheet')){ closeEqSheet(true); setTab('eq'); }
   if(wide&&cl.contains('np-open')){ closeNP(); }
   if(typeof npEl!=='undefined'&&npEl) npEl.setAttribute('aria-hidden',(wide||cl.contains('np-open'))?'false':'true');
-  ['library','eq','search'].forEach(x=>cl.toggle('r-'+x,curTab===x));
+  TABS.forEach(x=>cl.toggle('r-'+x,curTab===x));
   sizeViz();
   if(typeof drawWave==='function') drawWave();
 }
@@ -703,6 +709,7 @@ function pickerEnd(){ setTimeout(fit,300); }
 
 /* ---------- bottom navigation, screens, menu, EQ sub-modes ---------- */
 let curTab='library';
+const TABS=['library','eq','spatial','search'];
 const navBtns=[...document.querySelectorAll('#nav button')];
 function setTab(t){
   if(t==='menu'){ openMenu(); return; }
@@ -710,8 +717,9 @@ function setTab(t){
   closeNP(); closeQueue(); closeEqSheet(true);
   curTab=t;
   const cl=stage.classList;
-  ['library','eq','search'].forEach(x=>cl.toggle('t-'+x,x===t));
-  ['library','eq','search'].forEach(x=>cl.toggle('r-'+x,x===t));
+  TABS.forEach(x=>cl.toggle('t-'+x,x===t));
+  TABS.forEach(x=>cl.toggle('r-'+x,x===t));
+  if(t==='spatial'&&spatial) spatial.show();
   navBtns.forEach(b=>b.classList.toggle('act',b.dataset.t===t));
   if(t==='search') $('#search').focus();
   vizDirty=true; setTimeout(()=>{ sizeViz(); drawWave(); if(t==='library') scrollToCurrent(); },30);
@@ -1627,6 +1635,7 @@ function renderNow(t){
   if(!t){ setCover(null); curEl.textContent='0:00'; setSeek(0); }
   if(typeof syncFav==='function') syncFav();
   if(typeof qRender==='function') qRender();
+  if(spatial) spatial.trackChanged();
 }
 let pauseAt=0;                      // time of the last ⏸ tap: a play request made before it must not start playback
 let xfading=false, xfadeTimer=0, xfadeOldUrl=null, xfadeGen=0, xfadePre=null, xfadeSkip='', autoEqApplied=false;
@@ -3251,6 +3260,14 @@ function initGlue(){
   applyMotion();
   syncDevEqUI();
   initShell();
+  if(window.EQSpatial){
+    try{
+      spatial=window.EQSpatial.create({ac,srcBus,directGain,preNode,decks,audio:()=>audio,curId:()=>curId,srcId:()=>srcId,
+        track:()=>curId!=null?byId(curId):null,isStream:curIsStream,readTrack:readTrackSource,recompute:()=>{ recompute(); syncUI(); },
+        resume:kick,fill:fillR,toast});
+      if(curTab==='spatial') spatial.show();
+    }catch(e){ console.error(e); }
+  }
   syncLyrUI();
   syncStreamUI();
   $('#setDot').hidden=settingsSeen;
