@@ -305,7 +305,7 @@
           p.addListener('authentication_error', () => fail('auth', 'Spotify sign-in expired. Reconnect Spotify in Settings.'));
           p.addListener('account_error', () => fail('premium_required', 'Spotify Premium is required to stream this track.'));
           p.addListener('playback_error', ({ message }) => emit('error', new StreamError('playback', 'Spotify playback error: ' + message)));
-          p.connect();
+          Promise.resolve(p.connect()).then((ok) => { if (ok === false) fail('init', 'Spotify player could not connect. Try again.'); }, () => fail('init', 'Spotify player could not connect. Try again.'));
         });
       })().catch((err) => { sp.ready = null; sp.player = null; sp.deviceId = null; throw err; });
     }

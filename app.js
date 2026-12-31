@@ -638,7 +638,7 @@ $('#expPreset').onclick=()=>{
   const name=(cur&&cur.slice(2))||'EQ-Preset';
   const payload={name,gains:state.gains.slice(),freqs:state.freqs.slice(),qs:state.qs.slice(),types:state.types.slice(),pre:state.pre,auto:state.auto,bass:state.bass,treble:state.treble,bal:state.bal,width:state.width,xfeed:state.xfeed,revType:state.revType,revMix:state.revMix};
   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
-  const a=document.createElement('a'); a.href=url; a.download=name.replace(/[^a-z0-9_-]+/gi,'_')+'.json';
+  const a=document.createElement('a'); a.href=url; a.download=(name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'_').trim()||'EQ-Preset')+'.json';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
   toast('Exported “'+name+'”');
@@ -767,6 +767,7 @@ function applyTheme(save){
   $('#specH .sthumb').style.left=(theme.h/360*100)+'%'; $('#specH .sthumb').style.background=hsl(h,100,50);
   $('#specS .sthumb').style.left=theme.s+'%'; $('#specS .sthumb').style.background=T.acc;
   $('#specS').style.background='linear-gradient(90deg,'+hsl(h,0,50)+','+hsl(h,100,50)+')';
+  $('#specH').setAttribute('aria-valuenow',Math.round(theme.h)); $('#specS').setAttribute('aria-valuenow',Math.round(theme.s));
   document.querySelectorAll('.sw').forEach((b,i)=>b.classList.toggle('cur',Math.abs(THEMES[i][1]-h)<2&&THEMES[i][2]===Math.round(s)));
   if(vw) sizeViz();
   vizDirty=true; if(save) ls.set('eqp-theme',theme);
@@ -781,6 +782,12 @@ function applyTheme(save){
     const end=()=>{d=false;}; el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end); el.addEventListener('lostpointercapture',end); };
   spec($('#specH'),f=>{theme.h=Math.round(f*360);applyTheme(true);});
   spec($('#specS'),f=>{theme.s=Math.round(f*100);applyTheme(true);});
+  [['#specH','h',360],['#specS','s',100]].forEach(([sel,k,max])=>$(sel).addEventListener('keydown',e=>{
+    const d=e.key==='ArrowRight'||e.key==='ArrowUp'?5:e.key==='ArrowLeft'||e.key==='ArrowDown'?-5:0;
+    const v=e.key==='Home'?0:e.key==='End'?max:d?clamp(theme[k]+d,0,max):null;
+    if(v==null) return;
+    e.preventDefault(); theme[k]=v; applyTheme(true);
+  }));
   const wrap=$('#themeWrap');
   $('#themeBtn').onclick=()=>wrap.classList.add('show');
   $('#themeDone').onclick=()=>wrap.classList.remove('show');
@@ -1209,7 +1216,8 @@ const store=(function(){
 let lib=[], queue=[], curId=null, srcId=null, curUrl=null, coverUrl=null, loadToken=0, pendingPos=0;
 let filter='', seeking=false, busyAdding=false;
 const playBtn=$('#play'), listEl=$('#list');
-const isAudio=f=>/audio|mpeg|mp3/i.test(f.type)||/\.(mp3|m4a|wav|aac|flac|ogg)$/i.test(f.name);
+// playlist files have "audio/…" or "mpegurl" types but are not songs
+const isAudio=f=>!/\.(m3u8?|pls)$/i.test(f.name)&&!/mpegurl|scpls|^video\//i.test(f.type)&&(/audio|mpeg|mp3/i.test(f.type)||/\.(mp3|m4a|wav|aac|flac|ogg|opus)$/i.test(f.name));
 const byId=id=>lib.find(t=>t.id===id);
 const libIds=[];
 let libTab='songs', libGroup=null, folderPath=[], searchIds=[], qsrc='all';
@@ -1701,12 +1709,14 @@ async function loadTrack(id,opts){
   const token=++loadToken;
   curId=id; curSlot=null; shufNote(id); maybeAutoSwitchEq(id); renderNow(t); markCurrent(); scrollToCurrent(); setCover(null);
   let srcData=null;
+  // nothing to play: the previous song must not carry on under the new song's name
+  const giveUp=msg=>{ wantPlay=false; audio.pause(); audio.removeAttribute('src'); audio.load(); srcId=null; playBtn.innerHTML=ICON.play; markCurrent(); toast(msg,3600); };
   try{ srcData=await readTrackSource(t); }catch(e){
-    if(e&&e.permission){ wantPlay=false; playBtn.innerHTML=ICON.play; }
-    toast((e&&e.message)||'Allow folder access to play linked tracks',3600); return;
+    if(token===loadToken) giveUp((e&&e.message)||'Allow folder access to play linked tracks');
+    return;
   }
   if(token!==loadToken) return;
-  if(!srcData){ toast('Could not read this song. Try removing and adding it again.',3500); return; }
+  if(!srcData){ giveUp('Could not read this song. Try removing and adding it again.'); return; }
   if(unlockWait) await unlockWait;
   if(token!==loadToken) return;
   let buf=srcData.buf;
@@ -1825,7 +1835,7 @@ function stopCurrent(){
   loadToken++; cancelCrossfade(); releasePeek(); if(SX.active()) SX.stop();
   document.body.classList.remove('stream-dsp');   // otherwise the EQ stays greyed out and locked with nothing playing
   decks.forEach(d=>{ d.pause(); d.removeAttribute('src'); d.load(); });
-  lyrCancel(); lyrSetLines([],false); lyrShow('');
+  lyrCancel(); lyr.cur=null; lyr.pend=null; lyr.retry=null; lyrSetLines([],false); lyrShow(lyr.open?'No track loaded':'');
   if(curUrl){URL.revokeObjectURL(curUrl);curUrl=null;}
   curId=null; curSlot=null; srcId=null; ls.set('eqp-last',null); renderNow(null); markCurrent();
   if('mediaSession' in navigator){ try{ navigator.mediaSession.metadata=null; }catch(e){} }
@@ -2027,6 +2037,7 @@ function askRemove(id){
   showModal({title:'Remove song',text:'Remove “'+t.title+'” from the app? Your original file is not touched.',ok:'Remove',danger:true,onOk:async()=>{
     try{ await store.del(id); }catch(e){ toast('Could not remove it'); return; }
     lib=lib.filter(x=>x.id!==id);
+    if(xfading&&curId!==id) cancelCrossfade();   // it may be the song being preloaded for gapless / crossfade
     { const qi=queue.indexOf(id); if(qi>=0){ queue.splice(qi,1); if(curSlot!=null&&qi<=curSlot) curSlot--; shufPick=null; } }
     shufStack=shufStack.filter(x=>x!==id);
     if(favs.delete(id)) ls.set('eqp-favs',[...favs]);
@@ -3181,9 +3192,9 @@ devEqSel.onchange=()=>{
   ls.set('eqp-dev-eq',devEqMap);
   if(prefs.devEqAuto) maybeAutoSwitchEq(curId);
 };
-async function applySink(){
+async function applySink(chosen){
   const id=ls.get('eqp-sink','')||'';
-  if(!canSink||!id) return;          // nothing chosen: keep the browser's default device
+  if(!canSink||(!id&&!chosen)) return;   // nothing ever chosen: keep the browser's default device ('' switches back to it)
   try{ await ac.setSinkId(id); }
   catch(e){ toast('Could not switch to that output',3000); ls.set('eqp-sink',''); }
 }
@@ -3207,7 +3218,7 @@ async function fillOutputs(){
 }
 outDev.onchange=()=>{
   ls.set('eqp-sink',outDev.value);
-  applySink();
+  applySink(true);
   refreshEqPickers();
   if(prefs.devEqAuto){
     maybeAutoSwitchEq(curId);
